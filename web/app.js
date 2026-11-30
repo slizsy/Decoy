@@ -51,14 +51,20 @@ function pushLog(src, level, msg) {
 window.addEventListener("error", (e) => pushLog("js", "error", `${e.message}${e.filename ? ` (${e.filename.split("/").pop()}:${e.lineno})` : ""}`));
 window.addEventListener("unhandledrejection", (e) => pushLog("js", "error", "promise: " + fmt(e.reason && e.reason.message || e.reason)));
 
-// ----- bridge to python (falls back to a mock so the ui also opens in a plain browser) -----
-const hasNative = () => window.pywebview && window.pywebview.api;
-const NOISY = new Set(["status", "logs", "jitter", "last_location"]);  // skip these in the log, too chatty
+// ----- bridge to the native side (falls back to a mock so the ui also opens in a plain browser) -----
+// desktop: pywebview exposes api.py as window.pywebview.api.<name>(...)
+// iphone:  the swift app answers window.webkit.messageHandlers.decoy.postMessage({name, args})
+const iosBridge = () => window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.decoy;
+const IS_IOS = !!iosBridge();
+const hasNative = () => IS_IOS || (window.pywebview && window.pywebview.api);
+const NOISY = new Set(["status", "logs", "jitter", "last_location", "setup_status"]);  // skip these in the log, too chatty
 const bridge = new Proxy({}, {
   get(_t, name) {
     return (...args) => {
       let p;
-      if (hasNative()) {
+      if (IS_IOS) {
+        p = iosBridge().postMessage({ name, args });
+      } else if (hasNative()) {
         p = window.pywebview.api[name](...args);
       } else {
         let r = { ok: true };
@@ -454,6 +460,29 @@ el("tunnel-svc").onchange = async (e) => {
   }
 };
 
+// ----- iphone setup: pairing file + LocalDevVPN -----
+async function refreshSetup() {
+  if (!IS_IOS) return;
+  const s = await bridge.setup_status();
+  if (!s) return;
+  el("pair-dot").classList.toggle("ok", !!s.pairing);
+  el("pair-sub").textContent = s.pairing ? "imported" : "not imported yet";
+  el("pair-import").textContent = s.pairing ? "Replace" : "Import";
+  el("vpn-dot").classList.toggle("ok", !!s.vpn);
+  el("vpn-sub").textContent = s.vpn ? "connected" : "off - turn it on in the app";
+  el("vpn-open").style.display = s.vpn ? "none" : "";
+}
+if (IS_IOS) {
+  el("pair-import").onclick = async () => {
+    const res = await bridge.import_pairing();
+    if (res && res.ok) toast("pairing file imported");
+    else if (res && res.error !== "no file picked") toast((res && res.error) || "import failed", true);
+    refreshSetup();
+  };
+  el("vpn-open").onclick = () => bridge.open_vpn_app();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshSetup(); refreshStatus(); } });
+}
+
 // ----- logs tab controls + python log polling -----
 el("log-copy").onclick = async () => {
   const txt = LOG.map((l) => `${l.t} ${l.src} ${l.msg}`).join("\n");
@@ -477,10 +506,12 @@ function boot() {
   applyTheme(saved);
   pushLog("sys", "log", "Decoy ready");
   loadSpots();
-  loadTunnelSvc();
+  if (!IS_IOS) loadTunnelSvc();
+  refreshSetup();
   refreshStatus();
   pollPy();
   setInterval(refreshStatus, 6000);
+  if (IS_IOS) setInterval(refreshSetup, 4000);
   setInterval(pollPy, 1500);
 }
 let booted = false;

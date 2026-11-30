@@ -1,0 +1,6 @@
+.build/
+vendor/
+Decoy.xcodeproj/
+build/
+*.ipa
+Decoy/Assets.xcassets/AppIcon.appiconset/icon-1024.png

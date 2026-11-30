@@ -117,6 +117,42 @@ sudo python -m pymobiledevice3 remote tunneld        # mac
 python -m pymobiledevice3 remote tunneld             :: windows, in an Administrator terminal
 ```
 
+## iPhone app (no computer after setup)
+
+Decoy also comes as an iPhone app that moves the phone's location **from the phone itself**.
+It's the same interface as the desktop app. Instead of a computer reaching the phone over USB,
+the phone reaches its own developer service through a loopback VPN.
+
+**What you need (once):**
+
+1. **Developer Mode** on (see [One-time phone setup](#one-time-phone-setup)). iOS 17.4 or newer.
+2. **[LocalDevVPN](https://apps.apple.com/app/id6755608044)** from the App Store (free). It's the
+   loopback VPN that lets an app on the phone talk to the phone. A sideloaded app can't carry
+   its own VPN without a paid developer account, so it's a separate app.
+3. **A pairing file** for your phone. Easiest is [iloader](https://iloader.app) on a Mac or
+   Windows PC: plug the phone in, **Manage Pairing File**, export it, and AirDrop / save it to
+   Files. Resetting the phone or changing its passcode invalidates it; make a new one then.
+4. **Install Decoy.ipa** with [SideStore](https://sidestore.io) or AltStore. Get the `.ipa` from
+   the **Build iPhone app** workflow on the Actions tab (artifact `Decoy-ios`), or from a release.
+   With a free Apple ID the app has to be refreshed every 7 days.
+
+**Using it:** turn on LocalDevVPN, open Decoy, tap **Import** next to *Pairing file*, then tap
+the status chip. The first connect after each reboot downloads (once) and mounts Apple's developer
+disk image, which takes a moment. After that it works like the desktop app.
+
+Keep Decoy running in the background: the fake location ends when the app is closed. It keeps
+itself alive with silent audio (mixed, so your music still plays) and the background location
+indicator while a decoy is active. Tap **Restore real GPS** to stop.
+
+**Building it yourself** needs a Mac with Xcode, Rust and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+
+```
+cd ios
+./build-idevice.sh      # builds the idevice C library for iPhone into ios/vendor
+sips -z 1024 1024 ../web/icon.png --out Decoy/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+xcodegen && open Decoy.xcodeproj
+```
+
 ## Troubleshooting
 
 Open the **Logs** tab first. It shows the actual error.
@@ -130,6 +166,11 @@ Open the **Logs** tab first. It shows the actual error.
 - **Map is blank:** the map loads from the internet. Check your connection.
 - **Device library error:** the Logs tab shows the import error. Usually a missing or
   mismatched `pymobiledevice3` install.
+- **iPhone: "couldn't open the tunnel":** LocalDevVPN must be on, the phone unlocked, and the
+  pairing file current. The first try may happen before you've answered the Local Network
+  prompt, so tap the chip again after allowing it.
+- **iPhone: location snaps back:** iOS suspended the app. Leave it open in the background (don't
+  swipe it away) and allow location access so the keep-alive can run.
 
 ## Project layout
 
@@ -143,12 +184,20 @@ logbuf.py                   log capture for the Logs tab
 web/                        the interface (HTML, CSS, JS)
 assets/                     app icons (Decoy.icns for Mac, Decoy.ico for Windows)
 .github/workflows/build.yml builds the Mac app and Windows exe on GitHub's runners
+.github/workflows/ios.yml   builds the unsigned iPhone .ipa
+ios/                        the iPhone app: Swift host for web/, talking to the phone via idevice
+  project.yml               XcodeGen project spec
+  build-idevice.sh          builds the pinned idevice C library for iPhone
 ```
 
 ## Credits
 
 - [pymobiledevice3](https://github.com/doronz88/pymobiledevice3) talks to the iPhone
 - [pywebview](https://pywebview.flowrl.com/) provides the native window
+- [idevice](https://github.com/jkcoxson/idevice) (MIT) talks to the iPhone from the iPhone app
+- [StikDebug](https://github.com/StikDebug/StikDebug) showed the on-device approach (LocalDevVPN +
+  Remote Pairing tunnel + on-device disk image mounting) the iPhone app follows
+- [DeveloperDiskImage](https://github.com/doronz88/DeveloperDiskImage) hosts the disk images the iPhone app mounts
 - [Leaflet](https://leafletjs.com/) and [OpenStreetMap](https://www.openstreetmap.org/copyright) power the map
 - [Space Grotesk](https://fonts.google.com/specimen/Space+Grotesk) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) for type
 
