@@ -1,0 +1,77 @@
+name: Build iPhone app
+
+# builds an unsigned Decoy.ipa - install it with SideStore / AltStore, which
+# sign it with your own Apple ID. runs on pushes that touch the app, on
+# "Run workflow", and on v* tags (attached to the release).
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths: ["ios/**", "web/**", ".github/workflows/ios.yml"]
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  ios:
+    name: Build Decoy.ipa
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ios/.build/idevice/target
+          key: idevice-${{ runner.os }}-${{ hashFiles('ios/build-idevice.sh') }}
+
+      - name: Build idevice for iPhone
+        run: ./ios/build-idevice.sh
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          sips -z 1024 1024 ../web/icon.png --out Decoy/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          xcodegen generate
+
+      - name: Build
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Decoy.xcodeproj -scheme Decoy -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            | tee build.log | grep -E "error:|warning: .*Decoy/|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products/Release-iphoneos/Decoy.app
+
+      - name: Package .ipa
+        working-directory: ios
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Decoy.app Payload/
+          zip -qry Decoy.ipa Payload
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: ios/build.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Decoy-ios
+          path: ios/Decoy.ipa
+
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ios/Decoy.ipa

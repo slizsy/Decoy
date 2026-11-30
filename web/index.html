@@ -54,6 +54,20 @@
     <div class="pane-wrap">
       <section class="pane is-active" data-pane="position">
         <p class="hint">Tap the map to drop your decoy, or search above.</p>
+
+        <!-- iPhone only: the two things the phone needs before it can spoof itself -->
+        <div class="setup-card ios-only">
+          <div class="setup-row">
+            <span class="setup-dot" id="pair-dot"></span>
+            <span class="tr-label">Pairing file<span class="sub" id="pair-sub">not imported yet</span></span>
+            <button id="pair-import" class="btn mini">Import</button>
+          </div>
+          <div class="setup-row">
+            <span class="setup-dot" id="vpn-dot"></span>
+            <span class="tr-label">LocalDevVPN<span class="sub" id="vpn-sub">checking</span></span>
+            <button id="vpn-open" class="btn mini">Get</button>
+          </div>
+        </div>
         <div class="coord-card">
           <div class="coord-row"><span class="coord-k">lat</span><span id="cur-lat" class="coord-v">—</span></div>
           <div class="coord-row"><span class="coord-k">lon</span><span id="cur-lon" class="coord-v">—</span></div>
@@ -71,7 +85,7 @@
           <span class="switch"><input type="checkbox" id="jitter" /><span class="track"></span></span>
         </label>
 
-        <label class="toggle-row" for="tunnel-svc">
+        <label class="toggle-row desktop-only" for="tunnel-svc">
           <span class="tr-label">Start tunnel at boot<span class="sub">enter your password once, never again</span></span>
           <span class="switch"><input type="checkbox" id="tunnel-svc" /><span class="track"></span></span>
         </label>
