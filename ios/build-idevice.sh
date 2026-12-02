@@ -11,11 +11,15 @@ here="$(cd "$(dirname "$0")" && pwd)"
 work="$here/.build/idevice"
 out="$here/vendor"
 
+# CI's cache restores $work/target before this runs, so the folder can exist
+# without a checkout: init in place instead of cloning
 if [ ! -d "$work/.git" ]; then
-  git clone "$IDEVICE_REPO" "$work"
+  mkdir -p "$work"
+  git -C "$work" init --quiet
+  git -C "$work" remote add origin "$IDEVICE_REPO"
 fi
-git -C "$work" fetch --quiet origin "$IDEVICE_REV" || true
-git -C "$work" checkout --quiet "$IDEVICE_REV"
+git -C "$work" fetch --quiet --depth 1 origin "$IDEVICE_REV"
+git -C "$work" checkout --quiet --force "$IDEVICE_REV"
 
 rustup target add aarch64-apple-ios
 
