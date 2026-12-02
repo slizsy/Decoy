@@ -15,6 +15,11 @@ and has had less testing, especially the background service.
 - Travel mode: draw a route and move along it at walk, run, bike, or drive speed
 - GPS drift: a small realistic wobble so the position isn't perfectly still
 - Saved spots you can jump back to in one click
+- Schedule: move to a spot (or back to real GPS) at a date and time, once, daily, on weekdays
+  or on weekends. Works on desktop and in the iPhone app
+- Windows: keeps running in the system tray when you close the window, and can start with
+  Windows, so the decoy and your schedule keep going
+- iPhone app tab: installs and sets up the iPhone app over USB (see below)
 - Five themes (Signal, Midnight, Terminal, Mono, Daylight)
 - Live Logs tab that shows Python errors, tunnel errors, and every call the UI makes
 - Optional background service so you approve the admin prompt once, not on every connect
