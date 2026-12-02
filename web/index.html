@@ -47,8 +47,9 @@
     <nav class="tabs">
       <button class="tab is-active" data-tab="position">Position</button>
       <button class="tab" data-tab="spots">Spots</button>
+      <button class="tab" data-tab="schedule">Schedule</button>
       <button class="tab" data-tab="travel">Travel</button>
-      <button class="tab desktop-only" data-tab="iphone">iPhone app</button>
+      <button class="tab desktop-only" data-tab="iphone">iPhone</button>
       <button class="tab" data-tab="logs">Logs</button>
     </nav>
 
@@ -86,6 +87,15 @@
           <span class="switch"><input type="checkbox" id="jitter" /><span class="track"></span></span>
         </label>
 
+        <label class="toggle-row win-only" for="bg-run">
+          <span class="tr-label">Keep running when closed<span class="sub">hides in the tray so the decoy and schedules keep going</span></span>
+          <span class="switch"><input type="checkbox" id="bg-run" /><span class="track"></span></span>
+        </label>
+        <label class="toggle-row win-only" for="bg-startup">
+          <span class="tr-label">Start with Windows<span class="sub">opens quietly in the tray when you sign in</span></span>
+          <span class="switch"><input type="checkbox" id="bg-startup" /><span class="track"></span></span>
+        </label>
+
         <label class="toggle-row desktop-only" for="tunnel-svc">
           <span class="tr-label">Start tunnel at boot<span class="sub">enter your password once, never again</span></span>
           <span class="switch"><input type="checkbox" id="tunnel-svc" /><span class="track"></span></span>
@@ -100,6 +110,31 @@
 
       <section class="pane" data-pane="spots">
         <div id="spot-list" class="spot-list"></div>
+      </section>
+
+      <section class="pane" data-pane="schedule">
+        <p class="hint">Move somewhere (or back to your real GPS) at a set time. Decoy has to be running: <span class="desktop-only-inline">it can sit in the tray.</span><span class="ios-only-inline">leave it open in the background.</span></p>
+
+        <div class="field-label">Where</div>
+        <select id="sc-target" class="select"></select>
+
+        <div class="field-label">When</div>
+        <div class="coord-input">
+          <input id="sc-date" type="date" />
+          <input id="sc-time" type="time" />
+        </div>
+        <div class="segmented" id="sc-repeat">
+          <button data-repeat="once" class="is-active">Once</button>
+          <button data-repeat="daily">Daily</button>
+          <button data-repeat="weekdays">Weekdays</button>
+          <button data-repeat="weekends">Weekends</button>
+        </div>
+        <div class="actions">
+          <button id="sc-add" class="btn primary">Add to schedule</button>
+        </div>
+
+        <div class="field-label sc-list-label">Scheduled</div>
+        <div id="sc-list" class="spot-list"></div>
       </section>
 
       <section class="pane" data-pane="travel">

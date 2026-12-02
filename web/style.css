@@ -382,3 +382,21 @@ html.ios input { -webkit-user-select: text; }
 .ip-ask .row { display: flex; gap: 12px; flex-wrap: wrap; }
 .ip-ask label.chk { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-dim); margin-bottom: 10px; cursor: pointer; }
 .ip-fine { margin-top: 14px; font-size: 11.5px; }
+
+/* ----- schedule tab ----- */
+.select { width: 100%; height: 40px; margin-bottom: 16px; padding: 0 10px; background: var(--ink); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); font-family: inherit; font-size: 13.5px; }
+.select:focus { outline: none; border-color: var(--signal); }
+#sc-date, #sc-time { color-scheme: dark; }
+html[data-theme="light"] #sc-date, html[data-theme="light"] #sc-time { color-scheme: light; }
+.sc-list-label { margin-top: 20px; }
+.spot.sc { cursor: default; }
+.spot.sc.off { opacity: .55; }
+.spot.sc .del { opacity: 1; }
+.spot.sc .switch { transform: scale(.85); }
+
+/* platform-only bits */
+.win-only { display: none; }
+html.win .win-only { display: flex; }
+.ios-only-inline { display: none; }
+html.ios .ios-only-inline { display: inline; }
+html.ios .desktop-only-inline { display: none; }

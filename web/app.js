@@ -386,6 +386,25 @@ window.decoy = {
   },
   onToast(d) { toast(d.msg, d.kind === "error"); },
   onIphone(ev) { iphoneEvent(ev); },
+  // a scheduled move just ran on the native side; mirror it on the map
+  onScheduled(it) {
+    if (it.action === "restore") {
+      if (beacon) { map.removeLayer(beacon); beacon = null; }
+      setReadout(null, null);
+      el("jitter").checked = false; stopJitter(); lastFix = null; jitterBase = null;
+      setTelemetry("Idle", false);
+      disable("restore"); disable("save-cur"); disable("copy-cur");
+    } else {
+      stopTravelUi();
+      placeBeacon(it.lat, it.lon, true);
+      lastFix = { lat: it.lat, lon: it.lon }; jitterBase = { ...lastFix };
+      map.panTo([it.lat, it.lon], { animate: true });
+      setTelemetry("Spoofing", true);
+      enable("restore"); enable("copy-cur"); enable("save-cur");
+    }
+    toast(`${it.name}: done`);
+    if (tab === "schedule") loadSchedule();
+  },
 };
 
 // ----- connection status -----
@@ -484,6 +503,100 @@ if (IS_IOS) {
   el("vpn-open").onclick = () => bridge.open_vpn_app();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshSetup(); refreshStatus(); } });
 }
+
+// ----- schedule: move (or restore real GPS) at a set time -----
+let scRepeat = "once";
+const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const pad2 = (n) => String(n).padStart(2, "0");
+function scDescribe(it) {
+  const t = it.time;
+  const when = it.repeat === "once" ? `${it.date} at ${t}`
+    : it.repeat === "daily" ? `Every day at ${t}`
+    : it.repeat === "weekdays" ? `Weekdays at ${t}` : `Weekends at ${t}`;
+  let next = "";
+  if (it.next) {
+    const d = new Date(it.next);
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - today) / 86400000);
+    const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    next = ` · next ${days === 0 ? "today" : days === 1 ? "tomorrow" : DAY[d.getDay()]} ${hm}`;
+  } else if (!it.enabled) next = it.repeat === "once" && it.last ? " · done" : " · off";
+  return when + next;
+}
+async function loadScheduleTargets() {
+  const spots = await bridge.list_spots();
+  const sel = el("sc-target");
+  const keep = sel.value;
+  const pinOpt = lastFix ? `<option value="pin">Current pin (${lastFix.lat.toFixed(4)}, ${lastFix.lon.toFixed(4)})</option>` : "";
+  sel.innerHTML = pinOpt
+    + (spots || []).map((s) => `<option value="spot:${esc(s.id)}" data-lat="${s.lat}" data-lon="${s.lon}" data-name="${esc(s.name)}">${esc(s.name)}</option>`).join("")
+    + `<option value="restore">Restore real GPS</option>`;
+  if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
+}
+async function loadSchedule() {
+  const items = await bridge.list_schedule();
+  const box = el("sc-list");
+  if (!items || !items.length) {
+    box.innerHTML = `<div class="spot-empty">Nothing scheduled yet.</div>`;
+    return;
+  }
+  box.innerHTML = items.map((it) => `
+    <div class="spot sc ${it.enabled ? "" : "off"}" data-id="${esc(it.id)}">
+      <span class="pin"></span>
+      <span class="label"><span class="t">${esc(it.name)}</span><span class="c">${esc(scDescribe(it))}</span></span>
+      <label class="switch" title="On/off"><input type="checkbox" ${it.enabled ? "checked" : ""} /><span class="track"></span></label>
+      <button class="del" title="Delete">×</button>
+    </div>`).join("");
+  box.querySelectorAll(".spot.sc").forEach((row) => {
+    row.querySelector("input").onchange = async (e) => { await bridge.toggle_schedule(row.dataset.id, e.target.checked); loadSchedule(); };
+    row.querySelector(".del").onclick = async () => { await bridge.remove_schedule(row.dataset.id); loadSchedule(); };
+  });
+}
+function scResetWhen() {
+  const d = new Date(Date.now() + 5 * 60000);
+  el("sc-date").value = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  el("sc-time").value = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+document.querySelectorAll("#sc-repeat button").forEach((b) => {
+  b.onclick = () => {
+    scRepeat = b.dataset.repeat;
+    document.querySelectorAll("#sc-repeat button").forEach((x) => x.classList.toggle("is-active", x === b));
+    el("sc-date").disabled = scRepeat !== "once";
+  };
+});
+el("sc-add").onclick = async () => {
+  const sel = el("sc-target");
+  const opt = sel.selectedOptions[0];
+  if (!opt) return toast("pick where to go", true);
+  if (!el("sc-time").value) return toast("pick a time", true);
+  const item = { time: el("sc-time").value, date: el("sc-date").value, repeat: scRepeat };
+  if (opt.value === "restore") { item.action = "restore"; }
+  else if (opt.value === "pin") { item.action = "move"; item.lat = lastFix.lat; item.lon = lastFix.lon; item.name = "Pinned spot"; }
+  else { item.action = "move"; item.lat = parseFloat(opt.dataset.lat); item.lon = parseFloat(opt.dataset.lon); item.name = opt.dataset.name; }
+  if (scRepeat === "once" && new Date(`${item.date}T${item.time}`) < new Date(Date.now() - 60000)) return toast("that time has already passed", true);
+  const res = await bridge.add_schedule(item);
+  if (res && res.ok) { toast("scheduled"); loadSchedule(); }
+  else toast((res && res.error) || "couldn't schedule that", true);
+};
+document.querySelector('.tab[data-tab="schedule"]').addEventListener("click", () => { loadScheduleTargets(); loadSchedule(); });
+scResetWhen();
+setInterval(() => { if (tab === "schedule") loadSchedule(); }, 30000);
+
+// ----- background / start with windows (desktop, windows only) -----
+async function loadAppSettings() {
+  if (IS_IOS || !hasNative()) return;
+  const s = await bridge.app_settings();
+  if (!s) return;
+  if (s.platform === "win32") document.documentElement.classList.add("win");
+  el("bg-run").checked = !!s.background;
+  el("bg-startup").checked = !!s.startup;
+}
+["bg-run", "bg-startup"].forEach((id) => {
+  el(id).onchange = async (e) => {
+    const res = await bridge.set_app_setting(id === "bg-run" ? "background" : "startup", e.target.checked);
+    if (!res || !res.ok) { e.target.checked = !e.target.checked; toast((res && res.error) || "couldn't change that", true); }
+  };
+});
 
 // ----- iPhone app tab (desktop): install + set up the iPhone app over USB -----
 let ipBusy = false;
@@ -657,7 +770,7 @@ function boot() {
   applyTheme(saved);
   pushLog("sys", "log", "Decoy ready");
   loadSpots();
-  if (!IS_IOS) loadTunnelSvc();
+  if (!IS_IOS) { loadTunnelSvc(); loadAppSettings(); }
   refreshSetup();
   refreshStatus();
   pollPy();
