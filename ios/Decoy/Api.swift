@@ -63,7 +63,41 @@ final class Api {
     }
 
     private func setupStatus() -> [String: Any] {
-        ["platform": "ios", "pairing": Phone.hasPairingFile, "vpn": VPN.isUp()]
+        let adopted = adoptDroppedPairing()
+        return ["platform": "ios", "pairing": Phone.hasPairingFile, "vpn": VPN.isUp(), "adopted": adopted]
+    }
+
+    /// Desktop Decoy's "iPhone app" tab copies a fresh pairing file into our
+    /// Documents over USB. Pick it up, move it somewhere private, and say so.
+    private func adoptDroppedPairing() -> Bool {
+        let drop = URL.documentsDirectory.appendingPathComponent("decoy-pairing.plist")
+        guard let data = try? Data(contentsOf: drop) else { return false }
+        defer { try? FileManager.default.removeItem(at: drop) }
+        do {
+            try installPairing(data)
+            Log.info("pairing file from desktop Decoy imported")
+            return true
+        } catch {
+            Log.error("pairing file from desktop Decoy was rejected: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// Validates an RPPairing file with idevice, then stores it.
+    private func installPairing(_ data: Data) throws {
+        if let dict = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+           dict["HostID"] != nil || dict["DeviceCertificate"] != nil {
+            // the usual lockdown pairing file (iloader, SideStore, Sideloadly) - wrong kind
+            throw PhoneError("that's a regular pairing file - Decoy needs a remote pairing file. Plug the phone into desktop Decoy and use the iPhone app tab")
+        }
+        var handle: OpaquePointer?
+        let err = data.withUnsafeBytes { buf in
+            rp_pairing_file_from_bytes(buf.bindMemory(to: UInt8.self).baseAddress, UInt(data.count), &handle)
+        }
+        try check(err, "that isn't a usable pairing file")
+        rp_pairing_file_free(handle)
+        try data.write(to: Phone.pairingURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        phone.queue.async { self.phone.teardown() }
     }
 
     private func connect(_ reply: @escaping Reply) {
@@ -85,16 +119,7 @@ final class Api {
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 do {
-                    let data = try Data(contentsOf: url)
-                    // make sure idevice can read it before we keep it
-                    var handle: OpaquePointer?
-                    let err = data.withUnsafeBytes { buf in
-                        rp_pairing_file_from_bytes(buf.bindMemory(to: UInt8.self).baseAddress, UInt(data.count), &handle)
-                    }
-                    try check(err, "that isn't a usable pairing file")
-                    rp_pairing_file_free(handle)
-                    try data.write(to: Phone.pairingURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-                    self.phone.queue.async { self.phone.teardown() }
+                    try self.installPairing(Data(contentsOf: url))
                     Log.info("pairing file imported")
                     reply(["ok": true])
                 } catch {
