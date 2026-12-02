@@ -3,8 +3,13 @@ name: Build apps
 # click "Run workflow" on the Actions tab to build everything, or push a tag
 # like v2.0 to also attach the builds to a GitHub Release.
 #
-# The desktop app is Rust (desktop/): one native exe/app with the web UI and
-# the iPhone app (Decoy.ipa, built first) baked in. No Python, no installer.
+# The desktop app is Rust (desktop/): one native app with the web UI and the
+# iPhone app (Decoy.ipa, built first) baked in. No Python, no installer.
+#
+#   Windows  x64 + ARM64        Decoy.exe, Decoy-windows-arm64.exe
+#   Mac      universal          Decoy-macos.zip (Apple silicon + Intel)
+#   Linux    x86_64 + ARM64     .deb and .tar.gz for each
+#   iPhone                      Decoy.ipa
 on:
   workflow_dispatch:
   push:
@@ -33,9 +38,19 @@ jobs:
           files: Decoy.ipa
 
   windows:
-    name: Build Windows exe
+    name: Build Windows ${{ matrix.arch }}
     needs: ipa
-    runs-on: windows-latest
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            file: Decoy.exe
+          - arch: arm64
+            runner: windows-11-arm
+            file: Decoy-windows-arm64.exe
     steps:
       - uses: actions/checkout@v4
 
@@ -54,19 +69,93 @@ jobs:
       - name: Test
         run: cargo test --release --locked --manifest-path desktop/Cargo.toml
 
-      - name: Build Decoy.exe
-        run: cargo build --release --locked --manifest-path desktop/Cargo.toml
+      - name: Build
+        shell: bash
+        run: |
+          cargo build --release --locked --manifest-path desktop/Cargo.toml
+          mkdir -p dist && cp desktop/target/release/Decoy.exe "dist/${{ matrix.file }}"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Decoy-windows
-          path: desktop/target/release/Decoy.exe
+          name: Decoy-windows-${{ matrix.arch }}
+          path: dist/${{ matrix.file }}
 
       - name: Attach to release (tags only)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: desktop/target/release/Decoy.exe
+          files: dist/${{ matrix.file }}
+
+  linux:
+    name: Build Linux ${{ matrix.arch }}
+    needs: ipa
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Decoy-ios
+          path: ios
+
+      - name: System libraries (web view, tray, keyring)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            libdbus-1-dev libxdo-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb
+
+      - name: Test
+        run: cargo test --release --locked --manifest-path desktop/Cargo.toml
+
+      - name: Build
+        run: cargo build --release --locked --manifest-path desktop/Cargo.toml
+
+      - name: Package (.deb + .tar.gz)
+        run: |
+          mkdir -p dist
+          cargo deb --no-build --manifest-path desktop/Cargo.toml --output dist/
+          pkg=Decoy-linux-${{ matrix.arch }}
+          mkdir -p "$pkg"
+          cp desktop/target/release/Decoy "$pkg/decoy"
+          cp packaging/decoy.desktop "$pkg/"
+          cp web/icon.png "$pkg/decoy.png"
+          printf '%s\n' \
+            'Decoy for Linux' '' \
+            'Needs: usbmuxd, libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1' \
+            '  sudo apt install usbmuxd libwebkit2gtk-4.1-0 libayatana-appindicator3-1' '' \
+            'Run: ./decoy' > "$pkg/README.txt"
+          tar czf "dist/$pkg.tar.gz" "$pkg"
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Decoy-linux-${{ matrix.arch }}
+          path: dist/*
+
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
 
   macos:
     name: Build Mac app
