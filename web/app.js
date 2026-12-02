@@ -51,14 +51,35 @@ function pushLog(src, level, msg) {
 window.addEventListener("error", (e) => pushLog("js", "error", `${e.message}${e.filename ? ` (${e.filename.split("/").pop()}:${e.lineno})` : ""}`));
 window.addEventListener("unhandledrejection", (e) => pushLog("js", "error", "promise: " + fmt(e.reason && e.reason.message || e.reason)));
 
-// ----- bridge to python (falls back to a mock so the ui also opens in a plain browser) -----
-const hasNative = () => window.pywebview && window.pywebview.api;
-const NOISY = new Set(["status", "logs", "jitter", "last_location"]);  // skip these in the log, too chatty
+// ----- bridge to the native side (falls back to a mock so the ui also opens in a plain browser) -----
+// desktop: pywebview exposes api.py as window.pywebview.api.<name>(...)
+// iphone:  the swift app answers window.webkit.messageHandlers.decoy.postMessage({name, args})
+const iosBridge = () => window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.decoy;
+const IS_IOS = !!iosBridge();
+// rust desktop app (wry): window.ipc.postMessage({id,name,args}), answered by window.__decoyReply
+const IS_RUST = !IS_IOS && !!(window.__DECOY_RUST__ && window.ipc && window.ipc.postMessage);
+if (IS_RUST) document.documentElement.classList.add("rust");
+let rustSeq = 0;
+const rustWaiting = new Map();
+window.__decoyReply = (id, result) => {
+  const done = rustWaiting.get(id);
+  if (done) { rustWaiting.delete(id); done(result); }
+};
+const hasNative = () => IS_IOS || IS_RUST || (window.pywebview && window.pywebview.api);
+const NOISY = new Set(["status", "logs", "jitter", "last_location", "setup_status", "iphone_status", "iphone_answer"]);  // skip these in the log, too chatty
 const bridge = new Proxy({}, {
   get(_t, name) {
     return (...args) => {
       let p;
-      if (hasNative()) {
+      if (IS_IOS) {
+        p = iosBridge().postMessage({ name, args });
+      } else if (IS_RUST) {
+        p = new Promise((resolve) => {
+          const id = ++rustSeq;
+          rustWaiting.set(id, resolve);
+          window.ipc.postMessage(JSON.stringify({ id, name, args }));
+        });
+      } else if (hasNative()) {
         p = window.pywebview.api[name](...args);
       } else {
         let r = { ok: true };
@@ -379,6 +400,37 @@ window.decoy = {
     }
   },
   onToast(d) { toast(d.msg, d.kind === "error"); },
+  onIphone(ev) { iphoneEvent(ev); },
+  // "Restore real GPS" from the tray menu
+  onRestored(r) {
+    if (r.ok) {
+      if (beacon) { map.removeLayer(beacon); beacon = null; }
+      setReadout(null, null);
+      setTelemetry("Idle", false);
+      el("jitter").checked = false; stopJitter(); jitterBase = null; lastFix = null;
+      disable("restore"); disable("save-cur"); disable("copy-cur");
+    }
+    toast(r.msg, !r.ok);
+  },
+  // a scheduled move just ran on the native side; mirror it on the map
+  onScheduled(it) {
+    if (it.action === "restore") {
+      if (beacon) { map.removeLayer(beacon); beacon = null; }
+      setReadout(null, null);
+      el("jitter").checked = false; stopJitter(); lastFix = null; jitterBase = null;
+      setTelemetry("Idle", false);
+      disable("restore"); disable("save-cur"); disable("copy-cur");
+    } else {
+      stopTravelUi();
+      placeBeacon(it.lat, it.lon, true);
+      lastFix = { lat: it.lat, lon: it.lon }; jitterBase = { ...lastFix };
+      map.panTo([it.lat, it.lon], { animate: true });
+      setTelemetry("Spoofing", true);
+      enable("restore"); enable("copy-cur"); enable("save-cur");
+    }
+    toast(`${it.name}: done`);
+    if (tab === "schedule") loadSchedule();
+  },
 };
 
 // ----- connection status -----
@@ -454,6 +506,273 @@ el("tunnel-svc").onchange = async (e) => {
   }
 };
 
+// ----- iphone setup: pairing file + LocalDevVPN -----
+async function refreshSetup() {
+  if (!IS_IOS) return;
+  const s = await bridge.setup_status();
+  if (!s) return;
+  if (s.adopted) toast("pairing file from your computer imported");
+  el("pair-dot").classList.toggle("ok", !!s.pairing);
+  el("pair-sub").textContent = s.pairing ? "imported" : "not imported yet";
+  el("pair-import").textContent = s.pairing ? "Replace" : "Import";
+  el("vpn-dot").classList.toggle("ok", !!s.vpn);
+  el("vpn-sub").textContent = s.vpn ? "connected" : "off - turn it on in the app";
+  el("vpn-open").style.display = s.vpn ? "none" : "";
+}
+if (IS_IOS) {
+  el("pair-import").onclick = async () => {
+    const res = await bridge.import_pairing();
+    if (res && res.ok) toast("pairing file imported");
+    else if (res && res.error !== "no file picked") toast((res && res.error) || "import failed", true);
+    refreshSetup();
+  };
+  el("vpn-open").onclick = () => bridge.open_vpn_app();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshSetup(); refreshStatus(); } });
+}
+
+// ----- schedule: move (or restore real GPS) at a set time -----
+let scRepeat = "once";
+const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const pad2 = (n) => String(n).padStart(2, "0");
+function scDescribe(it) {
+  const t = it.time;
+  const when = it.repeat === "once" ? `${it.date} at ${t}`
+    : it.repeat === "daily" ? `Every day at ${t}`
+    : it.repeat === "weekdays" ? `Weekdays at ${t}` : `Weekends at ${t}`;
+  let next = "";
+  if (it.next) {
+    const d = new Date(it.next);
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - today) / 86400000);
+    const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    next = ` · next ${days === 0 ? "today" : days === 1 ? "tomorrow" : DAY[d.getDay()]} ${hm}`;
+  } else if (!it.enabled) next = it.repeat === "once" && it.last ? " · done" : " · off";
+  return when + next;
+}
+async function loadScheduleTargets() {
+  const spots = await bridge.list_spots();
+  const sel = el("sc-target");
+  const keep = sel.value;
+  const pinOpt = lastFix ? `<option value="pin">Current pin (${lastFix.lat.toFixed(4)}, ${lastFix.lon.toFixed(4)})</option>` : "";
+  sel.innerHTML = pinOpt
+    + (spots || []).map((s) => `<option value="spot:${esc(s.id)}" data-lat="${s.lat}" data-lon="${s.lon}" data-name="${esc(s.name)}">${esc(s.name)}</option>`).join("")
+    + `<option value="restore">Restore real GPS</option>`;
+  if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
+}
+async function loadSchedule() {
+  const items = await bridge.list_schedule();
+  const box = el("sc-list");
+  if (!items || !items.length) {
+    box.innerHTML = `<div class="spot-empty">Nothing scheduled yet.</div>`;
+    return;
+  }
+  box.innerHTML = items.map((it) => `
+    <div class="spot sc ${it.enabled ? "" : "off"}" data-id="${esc(it.id)}">
+      <span class="pin"></span>
+      <span class="label"><span class="t">${esc(it.name)}</span><span class="c">${esc(scDescribe(it))}</span></span>
+      <label class="switch" title="On/off"><input type="checkbox" ${it.enabled ? "checked" : ""} /><span class="track"></span></label>
+      <button class="del" title="Delete">×</button>
+    </div>`).join("");
+  box.querySelectorAll(".spot.sc").forEach((row) => {
+    row.querySelector("input").onchange = async (e) => { await bridge.toggle_schedule(row.dataset.id, e.target.checked); loadSchedule(); };
+    row.querySelector(".del").onclick = async () => { await bridge.remove_schedule(row.dataset.id); loadSchedule(); };
+  });
+}
+function scResetWhen() {
+  const d = new Date(Date.now() + 5 * 60000);
+  el("sc-date").value = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  el("sc-time").value = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+document.querySelectorAll("#sc-repeat button").forEach((b) => {
+  b.onclick = () => {
+    scRepeat = b.dataset.repeat;
+    document.querySelectorAll("#sc-repeat button").forEach((x) => x.classList.toggle("is-active", x === b));
+    el("sc-date").disabled = scRepeat !== "once";
+  };
+});
+el("sc-add").onclick = async () => {
+  const sel = el("sc-target");
+  const opt = sel.selectedOptions[0];
+  if (!opt) return toast("pick where to go", true);
+  if (!el("sc-time").value) return toast("pick a time", true);
+  const item = { time: el("sc-time").value, date: el("sc-date").value, repeat: scRepeat };
+  if (opt.value === "restore") { item.action = "restore"; }
+  else if (opt.value === "pin") { item.action = "move"; item.lat = lastFix.lat; item.lon = lastFix.lon; item.name = "Pinned spot"; }
+  else { item.action = "move"; item.lat = parseFloat(opt.dataset.lat); item.lon = parseFloat(opt.dataset.lon); item.name = opt.dataset.name; }
+  if (scRepeat === "once" && new Date(`${item.date}T${item.time}`) < new Date(Date.now() - 60000)) return toast("that time has already passed", true);
+  const res = await bridge.add_schedule(item);
+  if (res && res.ok) { toast("scheduled"); loadSchedule(); }
+  else toast((res && res.error) || "couldn't schedule that", true);
+};
+document.querySelector('.tab[data-tab="schedule"]').addEventListener("click", () => { loadScheduleTargets(); loadSchedule(); });
+scResetWhen();
+setInterval(() => { if (tab === "schedule") loadSchedule(); }, 30000);
+
+// ----- background / start with windows (desktop, windows only) -----
+async function loadAppSettings() {
+  if (IS_IOS || !hasNative()) return;
+  const s = await bridge.app_settings();
+  if (!s) return;
+  if (s.platform === "win32" || s.platform === "windows") document.documentElement.classList.add("win");
+  el("bg-run").checked = !!s.background;
+  el("bg-startup").checked = !!s.startup;
+}
+["bg-run", "bg-startup"].forEach((id) => {
+  el(id).onchange = async (e) => {
+    const res = await bridge.set_app_setting(id === "bg-run" ? "background" : "startup", e.target.checked);
+    if (!res || !res.ok) { e.target.checked = !e.target.checked; toast((res && res.error) || "couldn't change that", true); }
+  };
+});
+
+// ----- iPhone app tab (desktop): install + set up the iPhone app over USB -----
+let ipBusy = false;
+function ipSetBusy(b) {
+  ipBusy = b;
+  ["ip-install", "ip-pair", "ip-launch", "ip-appleid", "ip-ipa-pick", "ip-refresh"].forEach((id) => { el(id).disabled = b; });
+  el("ip-cancel").hidden = !b;
+}
+function ipStep(msg, isError = false) {
+  el("ip-step").textContent = msg || "";
+  el("ip-step").classList.toggle("error", isError);
+}
+function ipProgress(f) { el("ip-progress").style.width = `${Math.round(Math.max(0, Math.min(1, f)) * 100)}%`; }
+
+async function refreshIphone() {
+  if (IS_IOS || ipBusy) return;
+  el("ip-dev-sub").textContent = "looking…";
+  const s = await bridge.iphone_status();
+  if (!s || s.busy) return;
+  const phone = (s.devices || []).find((d) => d.trusted);
+  const untrusted = (s.devices || []).find((d) => !d.trusted);
+  el("ip-dev-dot").classList.toggle("ok", !!phone);
+  el("ip-dev-sub").textContent = phone ? `${phone.name}${phone.ios ? " · iOS " + phone.ios : ""}`
+    : untrusted ? "unlock it and tap Trust"
+    : (s.error || "plug in your iPhone with a cable");
+  const app = s.app;
+  const installed = !!(app && app.installed);
+  el("ip-app-dot").classList.toggle("ok", installed);
+  el("ip-app-sub").textContent = !phone ? "—" : installed ? `installed${app.version ? " · v" + app.version : ""}` : "not installed";
+  el("ip-ipa-sub").textContent = s.ipa ? s.ipa.split(/[\\/]/).pop() : "none - choose the Decoy.ipa file";
+  if (s.account && !el("ip-appleid").value) el("ip-appleid").value = s.account;
+  el("ip-forget").hidden = !s.account;
+  el("ip-pair").disabled = el("ip-launch").disabled = !installed;
+}
+
+function ipAsk(html, onAct) {
+  const box = el("ip-ask");
+  box.innerHTML = html;
+  box.hidden = false;
+  const first = box.querySelector("input");
+  if (first) setTimeout(() => first.focus(), 30);
+  box.querySelectorAll("[data-act]").forEach((b) => {
+    b.onclick = () => { if (onAct(b.dataset.act, box) !== false) { box.hidden = true; box.innerHTML = ""; } };
+  });
+  box.querySelectorAll("input").forEach((i) => i.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { const b = box.querySelector("[data-act=ok]"); if (b) b.click(); }
+  }));
+}
+const ipReply = (payload) => bridge.iphone_answer(payload);
+
+function iphoneEvent(ev) {
+  switch (ev.event) {
+    case "step": ipStep(ev.msg); break;
+    case "progress": ipProgress(0.1 + 0.6 * ev.pct); break;
+    case "log": pushLog("sys", "log", `iphone: ${ev.msg}`); break;
+    case "installed": ipProgress(0.75); el("ip-app-dot").classList.add("ok"); el("ip-app-sub").textContent = "installed"; break;
+    case "paired": ipProgress(0.9); el("ip-pair-dot").classList.add("ok"); el("ip-pair-sub").textContent = "sent to the phone"; break;
+    case "ask": iphoneAsk(ev); break;
+    case "done":
+      ipProgress(1); ipSetBusy(false); el("ip-ask").hidden = true;
+      ipStep(ev.launched ? "Done. Decoy is open on your iPhone: turn on LocalDevVPN, then tap the status chip there."
+                         : "Done. Open Decoy on your iPhone, turn on LocalDevVPN, then tap the status chip.");
+      toast("iPhone app is ready");
+      refreshIphone();
+      break;
+    case "error": {
+      const cancelled = ev.msg === "cancelled" || ev.msg === "setup stopped";
+      ipSetBusy(false); el("ip-ask").hidden = true; ipProgress(0);
+      ipStep(cancelled ? "Cancelled." : ev.msg, !cancelled);
+      if (!cancelled) pushLog("sys", "error", `iphone: ${ev.msg}`);
+      refreshIphone();
+      break;
+    }
+  }
+}
+
+function iphoneAsk(ev) {
+  const cancel = () => { bridge.iphone_cancel(); };
+  if (ev.what === "password") {
+    ipStep("Waiting for your Apple ID password");
+    ipAsk(`<p>Password for <b>${esc(ev.apple_id)}</b>. It's sent only to Apple, to sign the app.</p>
+      <div class="coord-input"><input id="ip-pw" type="password" placeholder="password" autocomplete="current-password" /></div>
+      <label class="chk"><input type="checkbox" id="ip-remember" checked /> Remember it on this computer</label>
+      <div class="row"><button class="btn mini" data-act="ok">Sign in</button><button class="link" data-act="cancel">Cancel</button></div>`,
+      (act, box) => {
+        if (act === "cancel") return cancel();
+        const pw = box.querySelector("#ip-pw").value;
+        if (!pw) return false;
+        ipReply({ password: pw, remember: box.querySelector("#ip-remember").checked });
+        ipStep("Signing in to your Apple ID");
+      });
+  } else if (ev.what === "2fa") {
+    ipStep("Waiting for the two-factor code");
+    const where = ev.sms ? "by text message" : "to your Apple devices";
+    const other = (ev.numbers || []).map((n) => `<button class="link" data-act="sms:${n.id}">Text ${esc(n.number)}</button>`).join("");
+    const intro = ev.unknown ? "That method didn't work. Pick another one below." : `Enter the 6-digit code Apple sent ${where}.`;
+    ipAsk(`<p>${intro}${ev.error ? `<br>${esc(ev.error)}` : ""}</p>
+      <div class="coord-input"><input id="ip-code" inputmode="numeric" maxlength="6" placeholder="123456" autocomplete="one-time-code" /></div>
+      <div class="row"><button class="btn mini" data-act="ok">Verify</button>
+        <button class="link" data-act="devices">Send to my devices</button>${ev.unknown ? "" : '<button class="link" data-act="resend">Resend</button>'}${other}
+        <button class="link" data-act="cancel">Cancel</button></div>`,
+      (act, box) => {
+        if (act === "cancel") return cancel();
+        if (act === "devices") { ipReply({ action: "devices" }); return; }
+        if (act === "resend") { ipReply({ action: "resend" }); return; }
+        if (act.startsWith("sms:")) { ipReply({ action: "sms", id: Number(act.slice(4)) }); return; }
+        const code = box.querySelector("#ip-code").value.trim();
+        if (!/^\d{6}$/.test(code)) return false;
+        ipReply({ action: "code", code });
+        ipStep("Checking the code");
+      });
+  } else if (ev.what === "revoke") {
+    ipStep("Your Apple ID has too many signing certificates");
+    const rows = (ev.certs || []).map((c, i) => `<label class="chk"><input type="checkbox" value="${esc(c.serial || "")}" ${i === 0 ? "checked" : ""} />
+      ${esc(c.machine || c.name || "certificate")}</label>`).join("");
+    ipAsk(`<p>A free Apple ID can only have a couple of signing certificates. Pick one to replace. Apps signed with it, on any device, stop opening until they're reinstalled.</p>
+      ${rows}<div class="row"><button class="btn mini" data-act="ok">Replace</button><button class="link" data-act="cancel">Cancel</button></div>`,
+      (act, box) => {
+        if (act === "cancel") return cancel();
+        const serials = [...box.querySelectorAll("input[type=checkbox]:checked")].map((c) => c.value).filter(Boolean);
+        if (!serials.length) return false;
+        ipReply({ serials });
+      });
+  }
+}
+
+async function ipStart(call, ...args) {
+  ipStep("Starting…"); ipProgress(0.03); ipSetBusy(true);
+  el("ip-pair-dot").classList.remove("ok");
+  const res = await bridge[call](...args);
+  if (!res || !res.ok) { ipSetBusy(false); ipProgress(0); ipStep((res && res.error) || "couldn't start", true); }
+}
+if (!IS_IOS) {
+  el("ip-install").onclick = () => ipStart("iphone_install", el("ip-appleid").value);
+  el("ip-pair").onclick = () => ipStart("iphone_pair");
+  el("ip-launch").onclick = () => ipStart("iphone_launch");
+  el("ip-cancel").onclick = () => bridge.iphone_cancel();
+  el("ip-refresh").onclick = () => refreshIphone();
+  el("ip-ipa-pick").onclick = async () => {
+    const r = await bridge.iphone_choose_ipa();
+    if (r && r.ok) refreshIphone();
+  };
+  el("ip-forget").onclick = async () => {
+    const r = await bridge.iphone_forget(el("ip-appleid").value.trim());
+    toast(r && r.ok ? "saved password removed" : (r && r.error) || "couldn't remove it", !(r && r.ok));
+    refreshIphone();
+  };
+  document.querySelector('.tab[data-tab="iphone"]').addEventListener("click", () => refreshIphone());
+}
+
 // ----- logs tab controls + python log polling -----
 el("log-copy").onclick = async () => {
   const txt = LOG.map((l) => `${l.t} ${l.src} ${l.msg}`).join("\n");
@@ -477,10 +796,12 @@ function boot() {
   applyTheme(saved);
   pushLog("sys", "log", "Decoy ready");
   loadSpots();
-  loadTunnelSvc();
+  if (!IS_IOS) { loadTunnelSvc(); loadAppSettings(); }
+  refreshSetup();
   refreshStatus();
   pollPy();
   setInterval(refreshStatus, 6000);
+  if (IS_IOS) setInterval(refreshSetup, 4000);
   setInterval(pollPy, 1500);
 }
 let booted = false;

@@ -145,8 +145,12 @@ html, body {
 .collapse { margin-left: auto; width: 26px; height: 26px; border-radius: 7px; background: var(--ink-3); border: 1px solid var(--line); color: var(--text-dim); cursor: pointer; font-size: 15px; line-height: 1; transition: color .15s, background .15s; }
 .collapse:hover { color: var(--text); background: var(--line); }
 
-.tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--line-soft); }
-.tab { flex: 1; padding: 10px 4px 12px; background: none; border: none; cursor: pointer; color: var(--text-faint); font-family: inherit; font-size: 13px; font-weight: 500; position: relative; transition: color .15s; }
+/* icon tabs in a strip that slides sideways when it doesn't fit */
+.tabs { display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--line-soft); overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { flex: 1 0 44px; min-width: 44px; padding: 9px 2px 8px; background: none; border: none; cursor: pointer; color: var(--text-faint); font-family: inherit; font-size: 10.5px; font-weight: 500; position: relative; transition: color .15s; display: flex; flex-direction: column; align-items: center; gap: 3px; scroll-snap-align: start; }
+.tab .ti { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tab .tl { line-height: 1; white-space: nowrap; }
 .tab:hover { color: var(--text-dim); }
 .tab.is-active { color: var(--text); }
 .tab.is-active::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; background: var(--signal); border-radius: 2px; }
@@ -325,3 +329,81 @@ html, body {
   animation: sp-fade .7s 1.45s var(--ease) both;
 }
 @keyframes sp-fade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* ---------- iphone app ---------- */
+.ios-only { display: none; }
+html.ios .ios-only { display: block; }
+html.ios .desktop-only { display: none; }
+
+.setup-card { background: var(--ink); border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 2px 12px; margin-bottom: 16px; }
+.setup-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.setup-row:last-child { border-bottom: none; }
+.setup-row .tr-label { flex: 1; min-width: 0; }
+.setup-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--signal); flex: none; transition: background .2s; }
+.setup-dot.ok { background: var(--true); }
+.setup-row .btn.mini { height: 32px; padding: 0 12px; font-size: 12.5px; }
+
+html.ios { -webkit-tap-highlight-color: transparent; }
+html.ios body { -webkit-user-select: none; -webkit-touch-callout: none; }
+html.ios input { -webkit-user-select: text; }
+
+/* phone layout: the side panel becomes a bottom sheet, map controls move up out of its way */
+@media (max-width: 700px) {
+  .topbar { top: calc(env(safe-area-inset-top) + 8px); width: calc(100% - 20px); gap: 8px; }
+  #search { font-size: 16px; }                     /* under 16px makes iOS zoom the page on focus */
+  .coord-input input { font-size: 16px; }
+  .conn { padding: 0 12px; max-width: 44%; }
+  .conn-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .console {
+    top: auto; left: 8px; right: 8px; width: auto;
+    bottom: calc(env(safe-area-inset-bottom) + 8px);
+    height: min(48vh, 440px);
+  }
+  .console.hidden { transform: translateY(calc(100% + 40px)); }
+  .brand { padding: 10px 14px 6px; }
+  .collapse { transform: rotate(-90deg); }
+  .reveal { top: auto; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 12px); transform: translateX(-50%) rotate(-90deg); }
+
+  .telemetry { top: calc(env(safe-area-inset-top) + 60px); bottom: auto; padding: 6px 12px; font-size: 11.5px; white-space: nowrap; }
+  .recenter { left: auto; right: 10px; bottom: auto; top: calc(env(safe-area-inset-top) + 56px); }
+  .leaflet-control-zoom { display: none; }         /* pinch instead */
+  .toast { bottom: auto; top: calc(env(safe-area-inset-top) + 100px); max-width: calc(100% - 32px); }
+
+  .log-body { max-height: none; min-height: 0; }
+  .spot .del { opacity: 1; }                       /* no hover on touch screens */
+}
+
+/* ----- iPhone app tab (desktop) ----- */
+.ip-ipa { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -6px 0 16px; }
+.ip-ipa .tr-label { min-width: 0; }
+.ip-ipa .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; display: block; }
+.ip-step { font-size: 12.5px; color: var(--text-dim); min-height: 18px; margin-bottom: 8px; }
+.ip-step.error { color: var(--true); }
+.ip-ask { background: var(--ink); border: 1px solid var(--signal); border-radius: var(--radius); padding: 12px; margin-bottom: 14px; }
+.ip-ask p { font-size: 12.5px; color: var(--text-dim); line-height: 1.5; margin-bottom: 10px; }
+.ip-ask .coord-input { margin-bottom: 10px; }
+.ip-ask .row { display: flex; gap: 12px; flex-wrap: wrap; }
+.ip-ask label.chk { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-dim); margin-bottom: 10px; cursor: pointer; }
+.ip-fine { margin-top: 14px; font-size: 11.5px; }
+
+/* ----- schedule tab ----- */
+.select { width: 100%; height: 40px; margin-bottom: 16px; padding: 0 10px; background: var(--ink); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); font-family: inherit; font-size: 13.5px; }
+.select:focus { outline: none; border-color: var(--signal); }
+#sc-date, #sc-time { color-scheme: dark; }
+html[data-theme="light"] #sc-date, html[data-theme="light"] #sc-time { color-scheme: light; }
+.sc-list-label { margin-top: 20px; }
+.spot.sc { cursor: default; }
+.spot.sc.off { opacity: .55; }
+.spot.sc .del { opacity: 1; }
+.spot.sc .switch { transform: scale(.85); }
+
+/* platform-only bits */
+.win-only { display: none; }
+html.win .win-only { display: flex; }
+.ios-only-inline { display: none; }
+html.ios .ios-only-inline { display: inline; }
+html.ios .desktop-only-inline { display: none; }
+
+/* the Rust desktop app needs no tunnel service */
+html.rust .py-only { display: none; }

@@ -45,15 +45,31 @@
     </div>
 
     <nav class="tabs">
-      <button class="tab is-active" data-tab="position">Position</button>
-      <button class="tab" data-tab="spots">Spots</button>
-      <button class="tab" data-tab="travel">Travel</button>
-      <button class="tab" data-tab="logs">Logs</button>
+      <button class="tab is-active" data-tab="position" title="Position" aria-label="Position"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg><span class="tl">Position</span></button>
+      <button class="tab" data-tab="spots" title="Saved spots" aria-label="Saved spots"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/></svg><span class="tl">Spots</span></button>
+      <button class="tab" data-tab="schedule" title="Schedule" aria-label="Schedule"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span class="tl">Schedule</span></button>
+      <button class="tab" data-tab="travel" title="Travel" aria-label="Travel"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6.5a3.5 3.5 0 0 0 0-7h-5a3.5 3.5 0 0 1 0-7H16"/></svg><span class="tl">Travel</span></button>
+      <button class="tab desktop-only" data-tab="iphone" title="iPhone app" aria-label="iPhone app"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg><span class="tl">iPhone</span></button>
+      <button class="tab" data-tab="logs" title="Logs" aria-label="Logs"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5h14M5 12h14M5 17.5h9"/></svg><span class="tl">Logs</span></button>
     </nav>
 
     <div class="pane-wrap">
       <section class="pane is-active" data-pane="position">
         <p class="hint">Tap the map to drop your decoy, or search above.</p>
+
+        <!-- iPhone only: the two things the phone needs before it can spoof itself -->
+        <div class="setup-card ios-only">
+          <div class="setup-row">
+            <span class="setup-dot" id="pair-dot"></span>
+            <span class="tr-label">Pairing file<span class="sub" id="pair-sub">plug into desktop Decoy, or import</span></span>
+            <button id="pair-import" class="btn mini">Import</button>
+          </div>
+          <div class="setup-row">
+            <span class="setup-dot" id="vpn-dot"></span>
+            <span class="tr-label">LocalDevVPN<span class="sub" id="vpn-sub">checking</span></span>
+            <button id="vpn-open" class="btn mini">Get</button>
+          </div>
+        </div>
         <div class="coord-card">
           <div class="coord-row"><span class="coord-k">lat</span><span id="cur-lat" class="coord-v">—</span></div>
           <div class="coord-row"><span class="coord-k">lon</span><span id="cur-lon" class="coord-v">—</span></div>
@@ -71,7 +87,16 @@
           <span class="switch"><input type="checkbox" id="jitter" /><span class="track"></span></span>
         </label>
 
-        <label class="toggle-row" for="tunnel-svc">
+        <label class="toggle-row win-only" for="bg-run">
+          <span class="tr-label">Keep running when closed<span class="sub">hides in the tray so the decoy and schedules keep going</span></span>
+          <span class="switch"><input type="checkbox" id="bg-run" /><span class="track"></span></span>
+        </label>
+        <label class="toggle-row win-only" for="bg-startup">
+          <span class="tr-label">Start with Windows<span class="sub">opens quietly in the tray when you sign in</span></span>
+          <span class="switch"><input type="checkbox" id="bg-startup" /><span class="track"></span></span>
+        </label>
+
+        <label class="toggle-row desktop-only py-only" for="tunnel-svc">
           <span class="tr-label">Start tunnel at boot<span class="sub">enter your password once, never again</span></span>
           <span class="switch"><input type="checkbox" id="tunnel-svc" /><span class="track"></span></span>
         </label>
@@ -85,6 +110,31 @@
 
       <section class="pane" data-pane="spots">
         <div id="spot-list" class="spot-list"></div>
+      </section>
+
+      <section class="pane" data-pane="schedule">
+        <p class="hint">Move somewhere (or back to your real GPS) at a set time. Decoy has to be running: <span class="desktop-only-inline">it can sit in the tray.</span><span class="ios-only-inline">leave it open in the background.</span></p>
+
+        <div class="field-label">Where</div>
+        <select id="sc-target" class="select"></select>
+
+        <div class="field-label">When</div>
+        <div class="coord-input">
+          <input id="sc-date" type="date" />
+          <input id="sc-time" type="time" />
+        </div>
+        <div class="segmented" id="sc-repeat">
+          <button data-repeat="once" class="is-active">Once</button>
+          <button data-repeat="daily">Daily</button>
+          <button data-repeat="weekdays">Weekdays</button>
+          <button data-repeat="weekends">Weekends</button>
+        </div>
+        <div class="actions">
+          <button id="sc-add" class="btn primary">Add to schedule</button>
+        </div>
+
+        <div class="field-label sc-list-label">Scheduled</div>
+        <div id="sc-list" class="spot-list"></div>
       </section>
 
       <section class="pane" data-pane="travel">
@@ -104,6 +154,51 @@
           <button id="travel-go" class="btn primary" disabled>Start moving</button>
           <button id="travel-stop" class="btn ghost" disabled>Stop</button>
         </div>
+      </section>
+
+      <section class="pane desktop-only" data-pane="iphone">
+        <p class="hint">Put Decoy on your iPhone so it can move its location without the computer. Plug the phone in, then install.</p>
+
+        <div class="setup-card">
+          <div class="setup-row">
+            <span class="setup-dot" id="ip-dev-dot"></span>
+            <span class="tr-label">iPhone<span class="sub" id="ip-dev-sub">looking…</span></span>
+            <button id="ip-refresh" class="link">Refresh</button>
+          </div>
+          <div class="setup-row">
+            <span class="setup-dot" id="ip-app-dot"></span>
+            <span class="tr-label">Decoy app<span class="sub" id="ip-app-sub">—</span></span>
+          </div>
+          <div class="setup-row">
+            <span class="setup-dot" id="ip-pair-dot"></span>
+            <span class="tr-label">Pairing file<span class="sub" id="ip-pair-sub">sent during setup</span></span>
+          </div>
+        </div>
+
+        <div class="field-label">Apple ID</div>
+        <div class="coord-input">
+          <input id="ip-appleid" type="email" placeholder="you@icloud.com" spellcheck="false" autocomplete="username" />
+        </div>
+        <div class="ip-ipa">
+          <span class="tr-label">App file<span class="sub" id="ip-ipa-sub">built in</span></span>
+          <button id="ip-ipa-pick" class="link">Choose .ipa</button>
+        </div>
+
+        <!-- filled in when the helper needs something: password, 2FA code, certificate choice -->
+        <div id="ip-ask" class="ip-ask" hidden></div>
+
+        <div id="ip-step" class="ip-step"></div>
+        <div class="progress"><div id="ip-progress" class="progress-fill"></div></div>
+
+        <div class="actions">
+          <button id="ip-install" class="btn primary">Install &amp; set up</button>
+          <button id="ip-pair" class="btn ghost">Send pairing file only</button>
+          <button id="ip-launch" class="btn ghost">Open Decoy on iPhone</button>
+          <button id="ip-cancel" class="btn warn" hidden>Cancel</button>
+        </div>
+
+        <p class="hint ip-fine">Your password goes only to Apple. With a free Apple ID the app stops opening after 7 days &mdash; plug in and press Install again to renew it. On the phone, turn on <b>LocalDevVPN</b> (free on the App Store) before connecting.</p>
+        <button id="ip-forget" class="link" hidden>Forget saved password</button>
       </section>
 
       <section class="pane" data-pane="logs">
