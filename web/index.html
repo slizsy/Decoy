@@ -48,6 +48,7 @@
       <button class="tab is-active" data-tab="position">Position</button>
       <button class="tab" data-tab="spots">Spots</button>
       <button class="tab" data-tab="travel">Travel</button>
+      <button class="tab desktop-only" data-tab="iphone">iPhone app</button>
       <button class="tab" data-tab="logs">Logs</button>
     </nav>
 
@@ -59,7 +60,7 @@
         <div class="setup-card ios-only">
           <div class="setup-row">
             <span class="setup-dot" id="pair-dot"></span>
-            <span class="tr-label">Pairing file<span class="sub" id="pair-sub">not imported yet</span></span>
+            <span class="tr-label">Pairing file<span class="sub" id="pair-sub">plug into desktop Decoy, or import</span></span>
             <button id="pair-import" class="btn mini">Import</button>
           </div>
           <div class="setup-row">
@@ -118,6 +119,51 @@
           <button id="travel-go" class="btn primary" disabled>Start moving</button>
           <button id="travel-stop" class="btn ghost" disabled>Stop</button>
         </div>
+      </section>
+
+      <section class="pane desktop-only" data-pane="iphone">
+        <p class="hint">Put Decoy on your iPhone so it can move its location without the computer. Plug the phone in, then install.</p>
+
+        <div class="setup-card">
+          <div class="setup-row">
+            <span class="setup-dot" id="ip-dev-dot"></span>
+            <span class="tr-label">iPhone<span class="sub" id="ip-dev-sub">looking…</span></span>
+            <button id="ip-refresh" class="link">Refresh</button>
+          </div>
+          <div class="setup-row">
+            <span class="setup-dot" id="ip-app-dot"></span>
+            <span class="tr-label">Decoy app<span class="sub" id="ip-app-sub">—</span></span>
+          </div>
+          <div class="setup-row">
+            <span class="setup-dot" id="ip-pair-dot"></span>
+            <span class="tr-label">Pairing file<span class="sub" id="ip-pair-sub">sent during setup</span></span>
+          </div>
+        </div>
+
+        <div class="field-label">Apple ID</div>
+        <div class="coord-input">
+          <input id="ip-appleid" type="email" placeholder="you@icloud.com" spellcheck="false" autocomplete="username" />
+        </div>
+        <div class="ip-ipa">
+          <span class="tr-label">App file<span class="sub" id="ip-ipa-sub">built in</span></span>
+          <button id="ip-ipa-pick" class="link">Choose .ipa</button>
+        </div>
+
+        <!-- filled in when the helper needs something: password, 2FA code, certificate choice -->
+        <div id="ip-ask" class="ip-ask" hidden></div>
+
+        <div id="ip-step" class="ip-step"></div>
+        <div class="progress"><div id="ip-progress" class="progress-fill"></div></div>
+
+        <div class="actions">
+          <button id="ip-install" class="btn primary">Install &amp; set up</button>
+          <button id="ip-pair" class="btn ghost">Send pairing file only</button>
+          <button id="ip-launch" class="btn ghost">Open Decoy on iPhone</button>
+          <button id="ip-cancel" class="btn warn" hidden>Cancel</button>
+        </div>
+
+        <p class="hint ip-fine">Your password goes only to Apple. With a free Apple ID the app stops opening after 7 days &mdash; plug in and press Install again to renew it. On the phone, turn on <b>LocalDevVPN</b> (free on the App Store) before connecting.</p>
+        <button id="ip-forget" class="link" hidden>Forget saved password</button>
       </section>
 
       <section class="pane" data-pane="logs">
