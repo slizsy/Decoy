@@ -145,8 +145,12 @@ html, body {
 .collapse { margin-left: auto; width: 26px; height: 26px; border-radius: 7px; background: var(--ink-3); border: 1px solid var(--line); color: var(--text-dim); cursor: pointer; font-size: 15px; line-height: 1; transition: color .15s, background .15s; }
 .collapse:hover { color: var(--text); background: var(--line); }
 
-.tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--line-soft); }
-.tab { flex: 1; padding: 10px 4px 12px; background: none; border: none; cursor: pointer; color: var(--text-faint); font-family: inherit; font-size: 13px; font-weight: 500; position: relative; transition: color .15s; }
+/* icon tabs in a strip that slides sideways when it doesn't fit */
+.tabs { display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--line-soft); overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { flex: 1 0 44px; min-width: 44px; padding: 9px 2px 8px; background: none; border: none; cursor: pointer; color: var(--text-faint); font-family: inherit; font-size: 10.5px; font-weight: 500; position: relative; transition: color .15s; display: flex; flex-direction: column; align-items: center; gap: 3px; scroll-snap-align: start; }
+.tab .ti { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tab .tl { line-height: 1; white-space: nowrap; }
 .tab:hover { color: var(--text-dim); }
 .tab.is-active { color: var(--text); }
 .tab.is-active::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; background: var(--signal); border-radius: 2px; }
@@ -400,3 +404,6 @@ html.win .win-only { display: flex; }
 .ios-only-inline { display: none; }
 html.ios .ios-only-inline { display: inline; }
 html.ios .desktop-only-inline { display: none; }
+
+/* the Rust desktop app needs no tunnel service */
+html.rust .py-only { display: none; }

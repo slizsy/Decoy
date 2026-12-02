@@ -45,12 +45,12 @@
     </div>
 
     <nav class="tabs">
-      <button class="tab is-active" data-tab="position">Position</button>
-      <button class="tab" data-tab="spots">Spots</button>
-      <button class="tab" data-tab="schedule">Schedule</button>
-      <button class="tab" data-tab="travel">Travel</button>
-      <button class="tab desktop-only" data-tab="iphone">iPhone</button>
-      <button class="tab" data-tab="logs">Logs</button>
+      <button class="tab is-active" data-tab="position" title="Position" aria-label="Position"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg><span class="tl">Position</span></button>
+      <button class="tab" data-tab="spots" title="Saved spots" aria-label="Saved spots"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/></svg><span class="tl">Spots</span></button>
+      <button class="tab" data-tab="schedule" title="Schedule" aria-label="Schedule"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span class="tl">Schedule</span></button>
+      <button class="tab" data-tab="travel" title="Travel" aria-label="Travel"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6.5a3.5 3.5 0 0 0 0-7h-5a3.5 3.5 0 0 1 0-7H16"/></svg><span class="tl">Travel</span></button>
+      <button class="tab desktop-only" data-tab="iphone" title="iPhone app" aria-label="iPhone app"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg><span class="tl">iPhone</span></button>
+      <button class="tab" data-tab="logs" title="Logs" aria-label="Logs"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5h14M5 12h14M5 17.5h9"/></svg><span class="tl">Logs</span></button>
     </nav>
 
     <div class="pane-wrap">
@@ -96,7 +96,7 @@
           <span class="switch"><input type="checkbox" id="bg-startup" /><span class="track"></span></span>
         </label>
 
-        <label class="toggle-row desktop-only" for="tunnel-svc">
+        <label class="toggle-row desktop-only py-only" for="tunnel-svc">
           <span class="tr-label">Start tunnel at boot<span class="sub">enter your password once, never again</span></span>
           <span class="switch"><input type="checkbox" id="tunnel-svc" /><span class="track"></span></span>
         </label>

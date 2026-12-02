@@ -56,7 +56,16 @@ window.addEventListener("unhandledrejection", (e) => pushLog("js", "error", "pro
 // iphone:  the swift app answers window.webkit.messageHandlers.decoy.postMessage({name, args})
 const iosBridge = () => window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.decoy;
 const IS_IOS = !!iosBridge();
-const hasNative = () => IS_IOS || (window.pywebview && window.pywebview.api);
+// rust desktop app (wry): window.ipc.postMessage({id,name,args}), answered by window.__decoyReply
+const IS_RUST = !IS_IOS && !!(window.__DECOY_RUST__ && window.ipc && window.ipc.postMessage);
+if (IS_RUST) document.documentElement.classList.add("rust");
+let rustSeq = 0;
+const rustWaiting = new Map();
+window.__decoyReply = (id, result) => {
+  const done = rustWaiting.get(id);
+  if (done) { rustWaiting.delete(id); done(result); }
+};
+const hasNative = () => IS_IOS || IS_RUST || (window.pywebview && window.pywebview.api);
 const NOISY = new Set(["status", "logs", "jitter", "last_location", "setup_status", "iphone_status", "iphone_answer"]);  // skip these in the log, too chatty
 const bridge = new Proxy({}, {
   get(_t, name) {
@@ -64,6 +73,12 @@ const bridge = new Proxy({}, {
       let p;
       if (IS_IOS) {
         p = iosBridge().postMessage({ name, args });
+      } else if (IS_RUST) {
+        p = new Promise((resolve) => {
+          const id = ++rustSeq;
+          rustWaiting.set(id, resolve);
+          window.ipc.postMessage(JSON.stringify({ id, name, args }));
+        });
       } else if (hasNative()) {
         p = window.pywebview.api[name](...args);
       } else {
@@ -386,6 +401,17 @@ window.decoy = {
   },
   onToast(d) { toast(d.msg, d.kind === "error"); },
   onIphone(ev) { iphoneEvent(ev); },
+  // "Restore real GPS" from the tray menu
+  onRestored(r) {
+    if (r.ok) {
+      if (beacon) { map.removeLayer(beacon); beacon = null; }
+      setReadout(null, null);
+      setTelemetry("Idle", false);
+      el("jitter").checked = false; stopJitter(); jitterBase = null; lastFix = null;
+      disable("restore"); disable("save-cur"); disable("copy-cur");
+    }
+    toast(r.msg, !r.ok);
+  },
   // a scheduled move just ran on the native side; mirror it on the map
   onScheduled(it) {
     if (it.action === "restore") {
@@ -587,7 +613,7 @@ async function loadAppSettings() {
   if (IS_IOS || !hasNative()) return;
   const s = await bridge.app_settings();
   if (!s) return;
-  if (s.platform === "win32") document.documentElement.classList.add("win");
+  if (s.platform === "win32" || s.platform === "windows") document.documentElement.classList.add("win");
   el("bg-run").checked = !!s.background;
   el("bg-startup").checked = !!s.startup;
 }
