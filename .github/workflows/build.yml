@@ -50,6 +50,7 @@ jobs:
             --add-data "ios/Decoy.ipa:." \
             --add-binary "helper/target/release/decoy-helper:." \
             --collect-all pymobiledevice3 \
+            --collect-all pytun_pmd3 \
             --copy-metadata pymobiledevice3 \
             main.py
 
@@ -102,6 +103,8 @@ jobs:
           --add-data "ios/Decoy.ipa;."
           --add-binary "helper/target/release/decoy-helper.exe;."
           --collect-all pymobiledevice3
+          --collect-all pytun_pmd3
+          --collect-submodules pystray
           --copy-metadata pymobiledevice3
           main.py
 
