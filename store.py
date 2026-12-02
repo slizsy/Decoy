@@ -68,3 +68,25 @@ def _seed():
         {"id": "shibuya0", "name": "Shibuya Crossing", "lat": 35.6595, "lon": 139.7005},
         {"id": "vegas000", "name": "Las Vegas Strip", "lat": 36.1147, "lon": -115.1728},
     ]
+
+
+class Settings:
+    """small app preferences (settings.json)."""
+
+    DEFAULTS = {"background": True}
+
+    def __init__(self):
+        self.path = _data_dir() / "settings.json"
+        try:
+            self._d = {**self.DEFAULTS, **json.loads(self.path.read_text())}
+        except Exception:
+            self._d = dict(self.DEFAULTS)
+
+    def get(self, key):
+        return self._d.get(key, self.DEFAULTS.get(key))
+
+    def set(self, key, value):
+        self._d[key] = value
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self._d, indent=2))
+        os.replace(tmp, self.path)
