@@ -137,7 +137,15 @@ fn main() {
             });
         })
         .with_url(START_URL);
+    #[cfg(not(target_os = "linux"))]
     let webview = builder.build(&window).expect("webview");
+    // Linux: the web view goes in the window's GTK box (works on X11 and Wayland)
+    #[cfg(target_os = "linux")]
+    let webview = {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+        builder.build_gtk(window.default_vbox().expect("gtk box")).expect("webview")
+    };
 
     // ---- tray ----
     let open_item = MenuItem::new("Open Decoy", true, None);

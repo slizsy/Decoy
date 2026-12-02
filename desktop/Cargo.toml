@@ -3,8 +3,23 @@ name = "decoy"
 version = "2.0.0"
 edition = "2024"
 description = "Spoof your iPhone's location from your computer"
-license = "MIT"
+license = "GPL-3.0-only"
+authors = ["slizsy"]
+homepage = "https://github.com/slizsy/Decoy"
 publish = false
+
+[package.metadata.deb]
+name = "decoy"
+maintainer = "slizsy"
+copyright = "slizsy"
+section = "utils"
+extended-description = "Click a map and your iPhone goes there. Talks to the phone over USB via usbmuxd. Also installs and sets up the Decoy iPhone app."
+depends = "libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1, usbmuxd"
+assets = [
+    ["target/release/Decoy", "usr/bin/decoy", "755"],
+    ["../packaging/decoy.desktop", "usr/share/applications/decoy.desktop", "644"],
+    ["../web/icon.png", "usr/share/icons/hicolor/512x512/apps/decoy.png", "644"],
+]
 
 [[bin]]
 name = "Decoy"

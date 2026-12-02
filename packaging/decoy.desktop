@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Decoy
+GenericName=iPhone location spoofer
+Comment=Move your iPhone's location from your computer
+Exec=decoy
+Icon=decoy
+Terminal=false
+Categories=Utility;
+StartupWMClass=Decoy
