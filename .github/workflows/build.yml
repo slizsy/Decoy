@@ -1,17 +1,59 @@
 name: Build apps
 
-# click "Run workflow" on the Actions tab to build both apps, or push a tag
-# like v1.0 to also attach them to a GitHub Release.
+# click "Run workflow" on the Actions tab to build everything, or push a tag
+# like v2.0 to also attach the builds to a GitHub Release.
+#
+# The desktop app is Rust (desktop/): one native exe/app with the web UI and
+# the iPhone app (Decoy.ipa, built first) baked in. No Python, no installer.
 on:
   workflow_dispatch:
   push:
     tags:
       - "v*"
 
+permissions:
+  contents: write
+
 jobs:
   ipa:
     name: Build iPhone app
     uses: ./.github/workflows/ios.yml
+
+  windows:
+    name: Build Windows exe
+    needs: ipa
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # the iPhone app the "iPhone" tab installs
+      - uses: actions/download-artifact@v4
+        with:
+          name: Decoy-ios
+          path: ios
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - name: Test
+        run: cargo test --release --locked --manifest-path desktop/Cargo.toml
+
+      - name: Build Decoy.exe
+        run: cargo build --release --locked --manifest-path desktop/Cargo.toml
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Decoy-windows
+          path: desktop/target/release/Decoy.exe
+
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: desktop/target/release/Decoy.exe
 
   macos:
     name: Build Mac app
@@ -20,42 +62,54 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # the iPhone app the "iPhone app" tab installs
       - uses: actions/download-artifact@v4
         with:
           name: Decoy-ios
           path: ios
 
       - uses: dtolnay/rust-toolchain@stable
-
-      - name: Build setup helper
-        run: cargo build --release --locked --manifest-path helper/Cargo.toml
-
-      - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
-      - name: Install deps
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - name: Test
+        run: cargo test --release --locked --manifest-path desktop/Cargo.toml
+
+      - name: Build (Apple silicon + Intel)
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pyinstaller
+          cargo build --release --locked --manifest-path desktop/Cargo.toml --target aarch64-apple-darwin
+          cargo build --release --locked --manifest-path desktop/Cargo.toml --target x86_64-apple-darwin
 
-      - name: Build Decoy.app
+      - name: Make Decoy.app
         run: |
-          pyinstaller --noconfirm --clean --windowed \
-            --name Decoy \
-            --icon assets/Decoy.icns \
-            --osx-bundle-identifier com.decoy.app \
-            --add-data "web:web" \
-            --add-data "ios/Decoy.ipa:." \
-            --add-binary "helper/target/release/decoy-helper:." \
-            --collect-all pymobiledevice3 \
-            --collect-all pytun_pmd3 \
-            --copy-metadata pymobiledevice3 \
-            main.py
-
-      - name: Zip the .app (ditto keeps the bundle intact)
-        run: ditto -c -k --keepParent dist/Decoy.app dist/Decoy-macos.zip
+          app=dist/Decoy.app/Contents
+          mkdir -p "$app/MacOS" "$app/Resources"
+          lipo -create -output "$app/MacOS/Decoy" \
+            desktop/target/aarch64-apple-darwin/release/Decoy \
+            desktop/target/x86_64-apple-darwin/release/Decoy
+          cp assets/Decoy.icns "$app/Resources/Decoy.icns"
+          version=$(grep -m1 '^version' desktop/Cargo.toml | cut -d'"' -f2)
+          cat > "$app/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Decoy</string>
+            <key>CFBundleDisplayName</key><string>Decoy</string>
+            <key>CFBundleIdentifier</key><string>com.slizsy.decoy.desktop</string>
+            <key>CFBundleExecutable</key><string>Decoy</string>
+            <key>CFBundleIconFile</key><string>Decoy</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${version}</string>
+            <key>CFBundleVersion</key><string>${version}</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          EOF
+          codesign --force --deep --sign - dist/Decoy.app
+          ditto -c -k --keepParent dist/Decoy.app dist/Decoy-macos.zip
 
       - uses: actions/upload-artifact@v4
         with:
@@ -67,57 +121,3 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/Decoy-macos.zip
-
-  windows:
-    name: Build Windows exe
-    needs: ipa
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: Decoy-ios
-          path: ios
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Build setup helper
-        run: cargo build --release --locked --manifest-path helper/Cargo.toml
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install deps
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt pyinstaller
-
-      - name: Build Decoy.exe
-        run: >
-          pyinstaller --noconfirm --clean --windowed --onefile
-          --name Decoy
-          --icon assets/Decoy.ico
-          --add-data "web;web"
-          --add-data "ios/Decoy.ipa;."
-          --add-binary "helper/target/release/decoy-helper.exe;."
-          --collect-all pymobiledevice3
-          --collect-all pytun_pmd3
-          --collect-submodules pystray
-          --copy-metadata pymobiledevice3
-          main.py
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Decoy-windows
-          path: dist/Decoy.exe
-
-      - name: Attach to release (tags only)
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/Decoy.exe
-
-permissions:
-  contents: write
