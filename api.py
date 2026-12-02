@@ -14,6 +14,7 @@ import device
 from store import Spots
 import geo
 import logbuf
+from iphone import IphoneSetup
 
 # speed presets in m/s. drive is ~30mph city-ish.
 SPEEDS = {"walk": 1.4, "run": 3.3, "bike": 6.0, "drive": 13.4}
@@ -28,6 +29,7 @@ class Api:
         self._travel_stop = threading.Event()
         self._travel_thread = None
         self._last = None  # last coords we set, so "save current" works
+        self.iphone = IphoneSetup(lambda ev: self._push("decoy.onIphone", ev))
 
     def bind(self, window):
         self._window = window
@@ -172,6 +174,65 @@ class Api:
             self._push("decoy.onTravel", {"done": 1.0, "finished": True})
         except Exception as e:
             self._push("decoy.onToast", {"msg": f"travel stopped: {e}", "kind": "error"})
+
+    # ---- iPhone app tab (install + set up Decoy's iPhone app over USB) ----
+
+    def iphone_status(self):
+        return self.iphone.status()
+
+    def iphone_install(self, apple_id):
+        apple_id = (apple_id or "").strip()
+        if "@" not in apple_id:
+            return {"ok": False, "error": "enter the email of your Apple ID"}
+        if not self.iphone.ipa:
+            return {"ok": False, "error": "choose the Decoy.ipa file first"}
+        return self._iphone_job("install", "{udid}", self.iphone.ipa, apple_id)
+
+    def iphone_pair(self):
+        return self._iphone_job("pair", "{udid}")
+
+    def iphone_launch(self):
+        return self._iphone_job("launch", "{udid}")
+
+    def iphone_answer(self, payload):
+        try:
+            self.iphone.answer(payload)
+            return {"ok": True}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def iphone_cancel(self):
+        self.iphone.cancel()
+        return {"ok": True}
+
+    def iphone_forget(self, apple_id):
+        try:
+            self.iphone.forget(apple_id)
+            return {"ok": True}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def iphone_choose_ipa(self):
+        import webview
+        if not self._window:
+            return {"ok": False, "error": "no window"}
+        picked = self._window.create_file_dialog(
+            webview.OPEN_DIALOG, file_types=("iPhone app (*.ipa)",))
+        if not picked:
+            return {"ok": False, "error": "no file picked"}
+        self.iphone.ipa = picked[0] if isinstance(picked, (list, tuple)) else picked
+        return {"ok": True, "ipa": self.iphone.ipa}
+
+    def _iphone_job(self, *args):
+        try:
+            st = self.iphone.status()
+            phone = next((d for d in st["devices"] if d.get("trusted")), None)
+            if not phone:
+                return {"ok": False, "error": st.get("error") or "plug in your iPhone, unlock it, and tap Trust"}
+            self.iphone.start(*[a.replace("{udid}", phone["udid"]) for a in args])
+            return {"ok": True}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
 
     # ---- helpers ----
 
