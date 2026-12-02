@@ -11,7 +11,9 @@ import threading
 
 from device import DeviceManager, DeviceError
 import device
-from store import Spots
+from store import Spots, Settings
+from schedule import Schedule, Scheduler
+import background
 import geo
 import logbuf
 from iphone import IphoneSetup
@@ -30,6 +32,10 @@ class Api:
         self._travel_thread = None
         self._last = None  # last coords we set, so "save current" works
         self.iphone = IphoneSetup(lambda ev: self._push("decoy.onIphone", ev))
+        self.settings = Settings()
+        self.schedule = Schedule()
+        self.tray = None   # set by main.py on windows
+        Scheduler(self.schedule, self._fire_scheduled).start()
 
     def bind(self, window):
         self._window = window
@@ -234,7 +240,72 @@ class Api:
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
+    # ---- schedule ----
+
+    def list_schedule(self):
+        return self.schedule.all()
+
+    def add_schedule(self, item):
+        try:
+            return {"ok": True, "item": self.schedule.add(item or {})}
+        except (ValueError, KeyError) as e:
+            return {"ok": False, "error": str(e) or "check the time"}
+
+    def toggle_schedule(self, item_id, on):
+        self.schedule.set_enabled(item_id, on)
+        return {"ok": True}
+
+    def remove_schedule(self, item_id):
+        self.schedule.remove(item_id)
+        return {"ok": True}
+
+    def _fire_scheduled(self, item):
+        name = item.get("name") or "scheduled move"
+        print(f"[schedule] firing '{name}'")
+        if not self.dev.status().get("state") == "connected":
+            try:
+                self.dev.connect()
+            except Exception as e:
+                self._notify(f"{name}: couldn't reach the iPhone ({e})", error=True)
+                return
+        if item.get("action") == "restore":
+            res = self.clear_location()
+        else:
+            res = self.set_location(item["lat"], item["lon"])
+        if res.get("ok"):
+            self._push("decoy.onScheduled", item)
+            self._notify(f"{name}: done")
+        else:
+            self._notify(f"{name}: {res.get('error')}", error=True)
+
+    # ---- app settings (background / start with windows) ----
+
+    def app_settings(self):
+        import sys
+        return {
+            "platform": sys.platform,
+            "background": bool(self.settings.get("background")),
+            "startup": background.startup_enabled(),
+        }
+
+    def set_app_setting(self, key, value):
+        try:
+            if key == "background":
+                self.settings.set("background", bool(value))
+            elif key == "startup":
+                background.set_startup(bool(value))
+            else:
+                return {"ok": False, "error": f"unknown setting {key}"}
+            return {"ok": True}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
     # ---- helpers ----
+
+    def _notify(self, msg, error=False):
+        self._push("decoy.onToast", {"msg": msg, "kind": "error" if error else "info"})
+        if self.tray and self._window and getattr(self, "_hidden", False):
+            self.tray.notify(msg)
 
     def _push(self, fn, payload):
         if not self._window:
