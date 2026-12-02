@@ -1,6 +1,6 @@
 # Decoy
 
-Spoof your iPhone's location from your Windows PC or Mac, or from the iPhone itself. Click a map,
+Spoof your iPhone's location from your Windows PC, Mac or Linux computer, or from the iPhone itself. Click a map,
 your phone goes there, and Find My believes it. Made by slizsy.
 
 The desktop app talks to your phone over USB using Apple's own developer location tools, so
@@ -26,7 +26,12 @@ in Rust: no Python, no installer, and no admin prompt.
 - An iPhone on iOS 17 or newer, with a USB cable
 - **Windows 10 or 11** with the **Apple Devices** app from the Microsoft Store (or iTunes from
   apple.com). It installs Apple's USB service; without it Windows can't see the phone at all.
-- **or a Mac** (macOS 11 or newer). The Mac build is new and less tested than Windows.
+- **or a Mac** (macOS 11 or newer, Apple silicon or Intel).
+- **or Linux** (x86_64 or ARM64) with `usbmuxd`, WebKitGTK 4.1 and libayatana-appindicator.
+  The `.deb` pulls them in; for the `.tar.gz` on Debian/Ubuntu:
+  `sudo apt install usbmuxd libwebkit2gtk-4.1-0 libayatana-appindicator3-1`.
+- Windows on ARM is supported too. The Mac and Linux builds are newer and less tested than
+  Windows x64.
 
 ## One-time phone setup
 
@@ -38,22 +43,35 @@ in Rust: no Python, no installer, and no admin prompt.
 
 ## Get the app
 
-1. On GitHub, open the **Actions** tab, pick **Build apps**, and click **Run workflow**.
-2. When it finishes, download **Decoy-windows** or **Decoy-macos** under **Artifacts**.
+Download from the [latest release](https://github.com/slizsy/Decoy/releases/latest):
+
+| | File |
+|---|---|
+| Windows (most PCs) | `Decoy.exe` |
+| Windows on ARM | `Decoy-windows-arm64.exe` |
+| Mac (Apple silicon + Intel) | `Decoy-macos.zip` |
+| Linux x86_64 | `decoy_<version>_amd64.deb` or `Decoy-linux-x86_64.tar.gz` |
+| Linux ARM64 | `decoy_<version>_arm64.deb` or `Decoy-linux-arm64.tar.gz` |
+| iPhone | `Decoy.ipa` (easiest installed from the desktop app's iPhone tab) |
 
 - **Windows:** a single `Decoy.exe`. SmartScreen may warn on first run (it's unsigned): click
   **More info > Run anyway**.
 - **Mac:** unzip to get `Decoy.app` and drag it into Applications. First launch needs a
   right-click > **Open**, because it isn't signed with a paid Apple certificate.
 
-Or push a tag like `v2.0` and the same workflow attaches both, plus `Decoy.ipa`, to a Release.
+- **Linux:** `sudo apt install ./decoy_*.deb`, then open Decoy from your app menu (or run
+  `decoy`). Or unpack the `.tar.gz` and run `./decoy`.
+
+To build them yourself: Actions tab > **Build apps** > **Run workflow**; the files are under
+**Artifacts**. Pushing a tag like `v2.1` builds them and attaches them all to a new release.
 
 Click the status chip in the top right to connect. The first connect after each phone reboot
 downloads (once) and mounts Apple's developer disk image, which takes a moment.
 
 ## Build from source
 
-Needs [Rust](https://rustup.rs). On Windows also the Apple Devices app; on Linux, WebKitGTK.
+Needs [Rust](https://rustup.rs). On Windows also the Apple Devices app; on Linux the `-dev`
+packages for WebKitGTK 4.1, GTK 3, ayatana-appindicator and D-Bus (see `.github/workflows/build.yml`).
 
 ```bash
 git clone https://github.com/slizsy/decoy.git
@@ -163,7 +181,8 @@ ios/                        the iPhone app: Swift host for web/, talking to the 
   project.yml               XcodeGen project spec
   build-idevice.sh          builds the pinned idevice C library for iPhone
 assets/                     app icons (Decoy.icns for Mac, Decoy.ico for Windows)
-.github/workflows/build.yml builds Decoy.exe and Decoy.app (with the .ipa inside)
+.github/workflows/build.yml builds Windows, Mac and Linux apps (with the .ipa inside)
+packaging/                  Linux desktop entry
 .github/workflows/ios.yml   builds the unsigned iPhone .ipa
 ```
 
