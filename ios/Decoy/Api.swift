@@ -13,6 +13,12 @@ final class Api {
     weak var host: WebHost?
     private let phone = Phone.shared
     private let spots = Spots()
+    private let schedule = Schedule()
+
+    init() {
+        schedule.start { [weak self] item in self?.fireScheduled(item) }
+        if schedule.pending { KeepAlive.shared.start() }
+    }
 
     // touched only on phone.queue
     private var last: (lat: Double, lon: Double)?
@@ -46,6 +52,18 @@ final class Api {
         case "add_spot": reply(spots.add(str(args, 0), dbl(args, 1), dbl(args, 2)))
         case "rename_spot": spots.rename(str(args, 0), str(args, 1)); reply(["ok": true])
         case "remove_spot": spots.remove(str(args, 0)); reply(["ok": true])
+
+        case "list_schedule": reply(schedule.all())
+        case "add_schedule":
+            let r = schedule.add(args.first as? [String: Any] ?? [:])
+            if schedule.pending { KeepAlive.shared.start() }
+            reply(r)
+        case "toggle_schedule":
+            schedule.setEnabled(str(args, 0), args.count > 1 && (args[1] as? Bool ?? false))
+            if schedule.pending { KeepAlive.shared.start() }
+            reply(["ok": true])
+        case "remove_schedule": schedule.remove(str(args, 0)); reply(["ok": true])
+        case "app_settings": reply(["platform": "ios", "background": true, "startup": false])
 
         case "start_travel": reply(startTravel(args.first as? [[Any]] ?? [], str(args, 1)))
         case "stop_travel": stopTravel(); reply(["ok": true])
@@ -158,7 +176,7 @@ final class Api {
         phone.queue.async {
             self.stopResending()
             self.last = nil
-            KeepAlive.shared.stop()
+            if !self.schedule.pending { KeepAlive.shared.stop() }
             do {
                 try self.phone.clear()
                 reply(["ok": true])
@@ -260,6 +278,38 @@ final class Api {
     }
 
     // MARK: helpers
+
+    // MARK: schedule
+
+    /// Runs a due scheduled move: reconnects if needed (LocalDevVPN must be on),
+    /// then moves or restores, and tells the page so the map follows.
+    private func fireScheduled(_ item: [String: Any]) {
+        let name = item["name"] as? String ?? "scheduled move"
+        Log.info("schedule: firing \(name)")
+        stopTravel()
+        phone.queue.async {
+            do {
+                if !self.phone.connected { try self.phone.connect { _ in } }
+                if item["action"] as? String == "restore" {
+                    self.stopResending()
+                    self.last = nil
+                    try self.phone.clear()
+                    if !self.schedule.pending { KeepAlive.shared.stop() }
+                } else {
+                    let lat = (item["lat"] as? NSNumber)?.doubleValue ?? 0
+                    let lon = (item["lon"] as? NSNumber)?.doubleValue ?? 0
+                    try self.phone.set(lat, lon)
+                    self.last = (lat, lon)
+                    self.startResending()
+                    KeepAlive.shared.start()
+                }
+                self.push("decoy.onScheduled", item)
+            } catch {
+                Log.error("schedule: \(name) failed: \(error.localizedDescription)")
+                self.push("decoy.onToast", ["msg": "\(name): \(error.localizedDescription)", "kind": "error"])
+            }
+        }
+    }
 
     private func toast(_ msg: String) { push("decoy.onToast", ["msg": msg, "kind": "info"]) }
 
