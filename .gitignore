@@ -25,3 +25,6 @@ Thumbs.db
 # editors
 .vscode/
 .idea/
+
+# rust helper build output
+helper/target/
