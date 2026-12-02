@@ -123,28 +123,46 @@ Decoy also comes as an iPhone app that moves the phone's location **from the pho
 It's the same interface as the desktop app. Instead of a computer reaching the phone over USB,
 the phone reaches its own developer service through a loopback VPN.
 
-**What you need (once):**
+**Easiest: let desktop Decoy do it.** Open Decoy on your Windows PC or Mac, plug the iPhone in
+with a cable, and go to the **iPhone app** tab:
 
-1. **Developer Mode** on (see [One-time phone setup](#one-time-phone-setup)). iOS 17.4 or newer.
-2. **[LocalDevVPN](https://apps.apple.com/app/id6755608044)** from the App Store (free). It's the
-   loopback VPN that lets an app on the phone talk to the phone. A sideloaded app can't carry
-   its own VPN without a paid developer account, so it's a separate app.
-3. **A pairing file** for your phone. Easiest is [iloader](https://iloader.app) on a Mac or
-   Windows PC: plug the phone in, **Manage Pairing File**, export it, and AirDrop / save it to
-   Files. Resetting the phone or changing its passcode invalidates it; make a new one then.
-4. **Install Decoy.ipa** with [SideStore](https://sidestore.io) or AltStore. Get the `.ipa` from
-   the **Build iPhone app** workflow on the Actions tab (artifact `Decoy-ios`), or from a release.
-   With a free Apple ID the app has to be refreshed every 7 days.
+1. Type your Apple ID email and press **Install & set up**.
+2. Enter your password (and the two-factor code Apple sends). It goes only to Apple, to sign
+   the app. Tick *Remember it* to skip this next time; it's kept in Windows Credential Manager or
+   the macOS Keychain.
+3. Decoy signs and installs the iPhone app, creates the pairing file over USB (tap **Trust** on
+   the phone if it asks), copies it into the app, and opens the app.
+4. On the phone, turn on **[LocalDevVPN](https://apps.apple.com/app/id6755608044)** (free) and
+   tap the status chip.
 
-**Using it:** turn on LocalDevVPN, open Decoy, tap **Import** next to *Pairing file*, then tap
-the status chip. The first connect after each reboot downloads (once) and mounts Apple's developer
-disk image, which takes a moment. After that it works like the desktop app.
+With a free Apple ID the app stops opening after **7 days**: plug in and press Install again.
+**Send pairing file only** redoes just the pairing step (after resetting the phone or changing
+its passcode). Signing uses the open-source [isideload](https://github.com/nab138/isideload)
+library, the same one [iloader](https://iloader.app) uses, and Apple's sign-in goes through a
+public anisette server just like those tools.
+
+You still need **Developer Mode** on (see [One-time phone setup](#one-time-phone-setup)) and
+iOS 17.4 or newer.
+
+**By hand instead:** install `Decoy.ipa` (from the **Build iPhone app** workflow on the Actions
+tab, artifact `Decoy-ios`, or from a release) with [SideStore](https://sidestore.io) or AltStore.
+Then plug into desktop Decoy and press **Send pairing file only**. A regular pairing file from
+iloader / SideStore won't work: Decoy needs a *remote* pairing file, which is what desktop Decoy
+makes.
+
+**Using it:** turn on LocalDevVPN, open Decoy, then tap the status chip. The first connect after
+each reboot downloads (once) and mounts Apple's developer disk image, which takes a moment.
+After that it works like the desktop app.
 
 Keep Decoy running in the background: the fake location ends when the app is closed. It keeps
 itself alive with silent audio (mixed, so your music still plays) and the background location
 indicator while a decoy is active. Tap **Restore real GPS** to stop.
 
-**Building it yourself** needs a Mac with Xcode, Rust and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+**The setup helper** (`helper/`, Rust) is what the iPhone app tab runs. From source, build it
+once with `cargo build --release --manifest-path helper/Cargo.toml` and drop a `Decoy.ipa` into
+`ios/` (or pick one with **Choose .ipa**). The release builds bundle both.
+
+**Building the iPhone app yourself** needs a Mac with Xcode, Rust and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```
 cd ios
@@ -166,6 +184,12 @@ Open the **Logs** tab first. It shows the actual error.
 - **Map is blank:** the map loads from the internet. Check your connection.
 - **Device library error:** the Logs tab shows the import error. Usually a missing or
   mismatched `pymobiledevice3` install.
+- **iPhone app tab: "pairing was refused":** the phone shows a Trust prompt while the pairing
+  file is made. Keep it unlocked and tap **Trust** within about a minute, then try again.
+- **iPhone app tab: "Apple ID sign-in failed":** check the email and password (the saved
+  password is dropped after a failure). The Logs tab shows Apple's exact error.
+- **iPhone: "that's a regular pairing file":** it came from iloader / SideStore. Use desktop
+  Decoy's **Send pairing file only** instead.
 - **iPhone: "couldn't open the tunnel":** LocalDevVPN must be on, the phone unlocked, and the
   pairing file current. The first try may happen before you've answered the Local Network
   prompt, so tap the chip again after allowing it.
@@ -181,9 +205,11 @@ api.py                      bridge between the UI and Python
 geo.py                      distance and route math
 store.py                    saved spots
 logbuf.py                   log capture for the Logs tab
+iphone.py                   iPhone app tab: runs the setup helper, relays its prompts
+helper/                     setup helper (Rust): Apple ID signing + install, pairing file, launch
 web/                        the interface (HTML, CSS, JS)
 assets/                     app icons (Decoy.icns for Mac, Decoy.ico for Windows)
-.github/workflows/build.yml builds the Mac app and Windows exe on GitHub's runners
+.github/workflows/build.yml builds the Mac app and Windows exe (with the helper + .ipa inside)
 .github/workflows/ios.yml   builds the unsigned iPhone .ipa
 ios/                        the iPhone app: Swift host for web/, talking to the phone via idevice
   project.yml               XcodeGen project spec
