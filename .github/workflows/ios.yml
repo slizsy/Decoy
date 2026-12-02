@@ -1,14 +1,16 @@
 name: Build iPhone app
 
-# builds an unsigned Decoy.ipa - install it with SideStore / AltStore, which
-# sign it with your own Apple ID. runs on pushes that touch the app, on
-# "Run workflow", and on v* tags (attached to the release).
+# builds an unsigned Decoy.ipa. desktop Decoy's "iPhone app" tab signs it
+# with your Apple ID and installs it (SideStore / AltStore work too). runs on
+# pushes that touch the app, on "Run workflow", and from build.yml.
 on:
   workflow_dispatch:
+  # build.yml calls this to bundle Decoy.ipa into the desktop apps (and, on
+  # v* tags, to attach it to the release)
+  workflow_call:
   push:
     branches: ["**"]
     paths: ["ios/**", "web/**", ".github/workflows/ios.yml"]
-    tags: ["v*"]
 
 permissions:
   contents: write

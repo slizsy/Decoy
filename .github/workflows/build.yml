@@ -9,11 +9,27 @@ on:
       - "v*"
 
 jobs:
+  ipa:
+    name: Build iPhone app
+    uses: ./.github/workflows/ios.yml
+
   macos:
     name: Build Mac app
+    needs: ipa
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+
+      # the iPhone app the "iPhone app" tab installs
+      - uses: actions/download-artifact@v4
+        with:
+          name: Decoy-ios
+          path: ios
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build setup helper
+        run: cargo build --release --locked --manifest-path helper/Cargo.toml
 
       - uses: actions/setup-python@v5
         with:
@@ -31,6 +47,8 @@ jobs:
             --icon assets/Decoy.icns \
             --osx-bundle-identifier com.decoy.app \
             --add-data "web:web" \
+            --add-data "ios/Decoy.ipa:." \
+            --add-binary "helper/target/release/decoy-helper:." \
             --collect-all pymobiledevice3 \
             --copy-metadata pymobiledevice3 \
             main.py
@@ -51,9 +69,20 @@ jobs:
 
   windows:
     name: Build Windows exe
+    needs: ipa
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Decoy-ios
+          path: ios
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build setup helper
+        run: cargo build --release --locked --manifest-path helper/Cargo.toml
 
       - uses: actions/setup-python@v5
         with:
@@ -70,6 +99,8 @@ jobs:
           --name Decoy
           --icon assets/Decoy.ico
           --add-data "web;web"
+          --add-data "ios/Decoy.ipa;."
+          --add-binary "helper/target/release/decoy-helper.exe;."
           --collect-all pymobiledevice3
           --copy-metadata pymobiledevice3
           main.py
