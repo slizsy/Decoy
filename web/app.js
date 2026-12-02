@@ -57,7 +57,7 @@ window.addEventListener("unhandledrejection", (e) => pushLog("js", "error", "pro
 const iosBridge = () => window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.decoy;
 const IS_IOS = !!iosBridge();
 const hasNative = () => IS_IOS || (window.pywebview && window.pywebview.api);
-const NOISY = new Set(["status", "logs", "jitter", "last_location", "setup_status"]);  // skip these in the log, too chatty
+const NOISY = new Set(["status", "logs", "jitter", "last_location", "setup_status", "iphone_status", "iphone_answer"]);  // skip these in the log, too chatty
 const bridge = new Proxy({}, {
   get(_t, name) {
     return (...args) => {
@@ -385,6 +385,7 @@ window.decoy = {
     }
   },
   onToast(d) { toast(d.msg, d.kind === "error"); },
+  onIphone(ev) { iphoneEvent(ev); },
 };
 
 // ----- connection status -----
@@ -465,6 +466,7 @@ async function refreshSetup() {
   if (!IS_IOS) return;
   const s = await bridge.setup_status();
   if (!s) return;
+  if (s.adopted) toast("pairing file from your computer imported");
   el("pair-dot").classList.toggle("ok", !!s.pairing);
   el("pair-sub").textContent = s.pairing ? "imported" : "not imported yet";
   el("pair-import").textContent = s.pairing ? "Replace" : "Import";
@@ -481,6 +483,155 @@ if (IS_IOS) {
   };
   el("vpn-open").onclick = () => bridge.open_vpn_app();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshSetup(); refreshStatus(); } });
+}
+
+// ----- iPhone app tab (desktop): install + set up the iPhone app over USB -----
+let ipBusy = false;
+function ipSetBusy(b) {
+  ipBusy = b;
+  ["ip-install", "ip-pair", "ip-launch", "ip-appleid", "ip-ipa-pick", "ip-refresh"].forEach((id) => { el(id).disabled = b; });
+  el("ip-cancel").hidden = !b;
+}
+function ipStep(msg, isError = false) {
+  el("ip-step").textContent = msg || "";
+  el("ip-step").classList.toggle("error", isError);
+}
+function ipProgress(f) { el("ip-progress").style.width = `${Math.round(Math.max(0, Math.min(1, f)) * 100)}%`; }
+
+async function refreshIphone() {
+  if (IS_IOS || ipBusy) return;
+  el("ip-dev-sub").textContent = "looking…";
+  const s = await bridge.iphone_status();
+  if (!s || s.busy) return;
+  const phone = (s.devices || []).find((d) => d.trusted);
+  const untrusted = (s.devices || []).find((d) => !d.trusted);
+  el("ip-dev-dot").classList.toggle("ok", !!phone);
+  el("ip-dev-sub").textContent = phone ? `${phone.name}${phone.ios ? " · iOS " + phone.ios : ""}`
+    : untrusted ? "unlock it and tap Trust"
+    : (s.error || "plug in your iPhone with a cable");
+  const app = s.app;
+  const installed = !!(app && app.installed);
+  el("ip-app-dot").classList.toggle("ok", installed);
+  el("ip-app-sub").textContent = !phone ? "—" : installed ? `installed${app.version ? " · v" + app.version : ""}` : "not installed";
+  el("ip-ipa-sub").textContent = s.ipa ? s.ipa.split(/[\\/]/).pop() : "none - choose the Decoy.ipa file";
+  if (s.account && !el("ip-appleid").value) el("ip-appleid").value = s.account;
+  el("ip-forget").hidden = !s.account;
+  el("ip-pair").disabled = el("ip-launch").disabled = !installed;
+}
+
+function ipAsk(html, onAct) {
+  const box = el("ip-ask");
+  box.innerHTML = html;
+  box.hidden = false;
+  const first = box.querySelector("input");
+  if (first) setTimeout(() => first.focus(), 30);
+  box.querySelectorAll("[data-act]").forEach((b) => {
+    b.onclick = () => { if (onAct(b.dataset.act, box) !== false) { box.hidden = true; box.innerHTML = ""; } };
+  });
+  box.querySelectorAll("input").forEach((i) => i.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { const b = box.querySelector("[data-act=ok]"); if (b) b.click(); }
+  }));
+}
+const ipReply = (payload) => bridge.iphone_answer(payload);
+
+function iphoneEvent(ev) {
+  switch (ev.event) {
+    case "step": ipStep(ev.msg); break;
+    case "progress": ipProgress(0.1 + 0.6 * ev.pct); break;
+    case "log": pushLog("sys", "log", `iphone: ${ev.msg}`); break;
+    case "installed": ipProgress(0.75); el("ip-app-dot").classList.add("ok"); el("ip-app-sub").textContent = "installed"; break;
+    case "paired": ipProgress(0.9); el("ip-pair-dot").classList.add("ok"); el("ip-pair-sub").textContent = "sent to the phone"; break;
+    case "ask": iphoneAsk(ev); break;
+    case "done":
+      ipProgress(1); ipSetBusy(false); el("ip-ask").hidden = true;
+      ipStep(ev.launched ? "Done. Decoy is open on your iPhone: turn on LocalDevVPN, then tap the status chip there."
+                         : "Done. Open Decoy on your iPhone, turn on LocalDevVPN, then tap the status chip.");
+      toast("iPhone app is ready");
+      refreshIphone();
+      break;
+    case "error": {
+      const cancelled = ev.msg === "cancelled" || ev.msg === "setup stopped";
+      ipSetBusy(false); el("ip-ask").hidden = true; ipProgress(0);
+      ipStep(cancelled ? "Cancelled." : ev.msg, !cancelled);
+      if (!cancelled) pushLog("sys", "error", `iphone: ${ev.msg}`);
+      refreshIphone();
+      break;
+    }
+  }
+}
+
+function iphoneAsk(ev) {
+  const cancel = () => { bridge.iphone_cancel(); };
+  if (ev.what === "password") {
+    ipStep("Waiting for your Apple ID password");
+    ipAsk(`<p>Password for <b>${esc(ev.apple_id)}</b>. It's sent only to Apple, to sign the app.</p>
+      <div class="coord-input"><input id="ip-pw" type="password" placeholder="password" autocomplete="current-password" /></div>
+      <label class="chk"><input type="checkbox" id="ip-remember" checked /> Remember it on this computer</label>
+      <div class="row"><button class="btn mini" data-act="ok">Sign in</button><button class="link" data-act="cancel">Cancel</button></div>`,
+      (act, box) => {
+        if (act === "cancel") return cancel();
+        const pw = box.querySelector("#ip-pw").value;
+        if (!pw) return false;
+        ipReply({ password: pw, remember: box.querySelector("#ip-remember").checked });
+        ipStep("Signing in to your Apple ID");
+      });
+  } else if (ev.what === "2fa") {
+    ipStep("Waiting for the two-factor code");
+    const where = ev.sms ? "by text message" : "to your Apple devices";
+    const other = (ev.numbers || []).map((n) => `<button class="link" data-act="sms:${n.id}">Text ${esc(n.number)}</button>`).join("");
+    const intro = ev.unknown ? "That method didn't work. Pick another one below." : `Enter the 6-digit code Apple sent ${where}.`;
+    ipAsk(`<p>${intro}${ev.error ? `<br>${esc(ev.error)}` : ""}</p>
+      <div class="coord-input"><input id="ip-code" inputmode="numeric" maxlength="6" placeholder="123456" autocomplete="one-time-code" /></div>
+      <div class="row"><button class="btn mini" data-act="ok">Verify</button>
+        <button class="link" data-act="devices">Send to my devices</button>${ev.unknown ? "" : '<button class="link" data-act="resend">Resend</button>'}${other}
+        <button class="link" data-act="cancel">Cancel</button></div>`,
+      (act, box) => {
+        if (act === "cancel") return cancel();
+        if (act === "devices") { ipReply({ action: "devices" }); return; }
+        if (act === "resend") { ipReply({ action: "resend" }); return; }
+        if (act.startsWith("sms:")) { ipReply({ action: "sms", id: Number(act.slice(4)) }); return; }
+        const code = box.querySelector("#ip-code").value.trim();
+        if (!/^\d{6}$/.test(code)) return false;
+        ipReply({ action: "code", code });
+        ipStep("Checking the code");
+      });
+  } else if (ev.what === "revoke") {
+    ipStep("Your Apple ID has too many signing certificates");
+    const rows = (ev.certs || []).map((c, i) => `<label class="chk"><input type="checkbox" value="${esc(c.serial || "")}" ${i === 0 ? "checked" : ""} />
+      ${esc(c.machine || c.name || "certificate")}</label>`).join("");
+    ipAsk(`<p>A free Apple ID can only have a couple of signing certificates. Pick one to replace. Apps signed with it, on any device, stop opening until they're reinstalled.</p>
+      ${rows}<div class="row"><button class="btn mini" data-act="ok">Replace</button><button class="link" data-act="cancel">Cancel</button></div>`,
+      (act, box) => {
+        if (act === "cancel") return cancel();
+        const serials = [...box.querySelectorAll("input[type=checkbox]:checked")].map((c) => c.value).filter(Boolean);
+        if (!serials.length) return false;
+        ipReply({ serials });
+      });
+  }
+}
+
+async function ipStart(call, ...args) {
+  ipStep("Starting…"); ipProgress(0.03); ipSetBusy(true);
+  el("ip-pair-dot").classList.remove("ok");
+  const res = await bridge[call](...args);
+  if (!res || !res.ok) { ipSetBusy(false); ipProgress(0); ipStep((res && res.error) || "couldn't start", true); }
+}
+if (!IS_IOS) {
+  el("ip-install").onclick = () => ipStart("iphone_install", el("ip-appleid").value);
+  el("ip-pair").onclick = () => ipStart("iphone_pair");
+  el("ip-launch").onclick = () => ipStart("iphone_launch");
+  el("ip-cancel").onclick = () => bridge.iphone_cancel();
+  el("ip-refresh").onclick = () => refreshIphone();
+  el("ip-ipa-pick").onclick = async () => {
+    const r = await bridge.iphone_choose_ipa();
+    if (r && r.ok) refreshIphone();
+  };
+  el("ip-forget").onclick = async () => {
+    const r = await bridge.iphone_forget(el("ip-appleid").value.trim());
+    toast(r && r.ok ? "saved password removed" : (r && r.error) || "couldn't remove it", !(r && r.ok));
+    refreshIphone();
+  };
+  document.querySelector('.tab[data-tab="iphone"]').addEventListener("click", () => refreshIphone());
 }
 
 // ----- logs tab controls + python log polling -----
